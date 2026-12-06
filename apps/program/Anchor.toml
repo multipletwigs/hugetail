@@ -1,0 +1,21 @@
+skip_local_validator = true
+
+[toolchain]
+anchor_version = "2.0.0-rc.4"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+hugetail_counter = "BLGcTdmPChJLQ3H4J2Jr2LALX8xXA574MruYmhAx7hRG"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test --locked"
+
+[workspace]
+members = ["."]

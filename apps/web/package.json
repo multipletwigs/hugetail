@@ -1,0 +1,44 @@
+{
+  "name": "@hugetail/web",
+  "description": "Solana devnet wallet app built with React, Vite and Solana Kit",
+  "keywords": [
+    "kit",
+    "react",
+    "solana-kit",
+    "tailwind",
+    "typescript",
+    "vite"
+  ],
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "ci": "npm run build && npm run lint && npm run format:check",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "oxlint src vite.config.ts",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@solana/kit": "8.6.0",
+    "@solana/kit-plugin-wallet": "0.23.0",
+    "@solana/react": "8.6.0",
+    "@tailwindcss/vite": "4.3.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "prettier": "3.10.2",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "oxlint": "1.96.0"
+  }
+}
