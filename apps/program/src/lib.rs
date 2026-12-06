@@ -16,4 +16,10 @@ pub mod hugetail_counter {
     pub fn initialize(ctx: &mut Context<Initialize>) -> Result<()> {
         initialize::handler(ctx)
     }
+
+    pub fn snapshot_mint(ctx: &mut Context<SnapshotMint>) -> Result<()> {
+        ctx.accounts.snapshot.mint = *ctx.accounts.mint.address();
+        ctx.accounts.snapshot.raw_supply = ctx.accounts.mint.supply();
+        Ok(())
+    }
 }

@@ -3,7 +3,12 @@
   "private": true,
   "scripts": {
     "build": "anchor build",
+    "demo:surfpool": "anchor build && node examples/surfpool.mjs",
     "test": "anchor test",
     "typecheck": "cargo check --locked --lib"
+  },
+  "devDependencies": {
+    "@solana/kit": "8.6.0",
+    "@solana/surfpool": "1.9.0"
   }
 }

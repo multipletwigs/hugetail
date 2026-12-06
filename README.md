@@ -29,3 +29,15 @@ pnpm test
 ```
 
 The program’s test script runs `anchor test`, builds the program, and executes the initialize transaction in LiteSVM. It checks the account size, count and authority using local test keypairs. The compiled program and IDL are written to `apps/program/target/deploy/` and `apps/program/target/idl/`.
+
+## Run the AAPLx example on Surfpool
+
+From the repository root:
+
+```sh
+pnpm --filter @hugetail/program demo:surfpool
+```
+
+The command builds the Anchor program and starts an embedded [Surfpool](https://solana.com/developers/docs/tools/surfpool/sdk/configuration) instance with an ephemeral funded payer. Surfpool reads the [Apple xStock mint](https://explorer.solana.com/address/XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp) from mainnet. The local `snapshot_mint` instruction reads its mint address and raw supply into a new program-owned account. The script checks that account against the mint, prints the local transaction signature, and shuts down the fork.
+
+The example requires network access for the upstream read. Set `MAINNET_RPC_URL` to use a custom upstream endpoint. All writes go to the ephemeral local RPC.
