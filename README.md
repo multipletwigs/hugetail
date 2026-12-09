@@ -17,6 +17,20 @@ Vite proxies `/api` to the Effect server on `127.0.0.1:3001`. The server exposes
 
 With the program toolchain installed, run `pnpm typecheck` and `pnpm build` from the root to check and build all three apps. Use `pnpm --filter @hugetail/program build` to build just the on-chain program.
 
+## CoinGecko data
+
+The API reads CoinGecko data for Solana tokens. The key stays on the server.
+
+1. Set `COINGECKO_API_KEY` to use your key. The default plan is `pro` (the free Analyst access for hackathon builders).
+2. Set `COINGECKO_PLAN=demo` if you have a Demo key.
+3. Leave the key unset to use the public API. It has a low rate limit, and the risk route does not work without a key.
+
+| Route | Key needed | What it returns |
+|---|---|---|
+| `GET /api/coingecko/price/:mint` | No | The USD price, market cap and 24h volume of a token. The pool uses this price as `P` in `V = C·P + U`. |
+| `GET /api/coingecko/xstocks` | No | The 10 largest tokenized stocks on Solana (xStocks), with price, 24h change, market cap, volume and mint. |
+| `GET /api/coingecko/risk/:mint` | Yes | Liquidity, 24h volume, 30-day volatility and maximum drawdown, turned into advice: a risk level, a maximum mint size, a target leverage and a pause flag. The advice does not move funds. |
+
 ## Anchor v2 first program
 
 The Rust workspace in `apps/program/` contains the [Anchor v2 first program](https://v2.anchor-lang.com/docs/v2/get-started/first-program/). Its `initialize` instruction creates a counter with a count of zero and records the payer as its authority.
