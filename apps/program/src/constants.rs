@@ -2,3 +2,86 @@ use anchor_lang::prelude::*;
 
 #[constant]
 pub const SEED: &str = "anchor";
+
+pub const MARKET_SEED: &[u8] = b"market";
+
+/// Fixed-point scale for USD prices and 6-decimal token amounts (RWA, USDC, USDY, htUSD, mUSDC, long & short junior shares).
+pub const PRICE_SCALE: u64 = 1_000_000;
+
+/// Scale for on-chain EWMA daily variance (1e12 = 1.0 daily variance).
+pub const VAR_SCALE: u128 = 1_000_000_000_000;
+
+/// Basis points denominator (10_000 = 100%).
+pub const BPS_SCALE: u64 = 10_000;
+
+/// Default Long Pool collateral ratio bands (target 150% -> ~3x Long Junior).
+pub const DEFAULT_TARGET_CR_BPS: u64 = 15_000;
+pub const DEFAULT_LOWER_CR_BPS: u64 = 13_500;
+pub const DEFAULT_UPPER_CR_BPS: u64 = 16_500;
+
+/// Default Short Mirror Pool bands:
+/// 175% Pool CR = 25% Mezzanine (`mUSDC`) + 50% Short Junior -> 2.0x Short Junior leverage,
+/// surviving up to +50% moves before Junior wipeout and +75% before Senior impairment.
+pub const DEFAULT_SHORT_TARGET_CR_BPS: u64 = 17_500;
+pub const DEFAULT_SHORT_LOWER_CR_BPS: u64 = 15_000;
+pub const DEFAULT_SHORT_UPPER_CR_BPS: u64 = 20_500;
+pub const DEFAULT_CIRCUIT_BREAKER_CR_BPS: u64 = 13_000; // Stage-2 Hard Circuit Breaker
+
+/// Conservative EWMA Vol-Adaptive Short Leverage bounds for single-stock RWAs: 1.50x to 2.50x.
+pub const MIN_ADAPTIVE_SHORT_LEV_BPS: u64 = 15_000;
+pub const MAX_ADAPTIVE_SHORT_LEV_BPS: u64 = 25_000;
+/// Volatility scaling numerator: 0.52 * 10_000 * 10_000 = 52_000_000 (26% annualized vol -> 2.00x).
+pub const VOL_TARGET_NUMERATOR: u128 = 52_000_000;
+
+/// Max fraction of Long Pool RWA that can be lent internally to the Short Mirror Pool (50%).
+pub const DEFAULT_SHORT_BORROW_CAP_BPS: u64 = 5_000;
+
+/// Leverage fee paid by Long Juniors to Senior `htUSD` holders (6.00% APR on senior liability).
+pub const DEFAULT_LONG_LEVERAGE_FEE_BPS: u64 = 600;
+
+/// Stock-borrow Senior share of realized USDY T-bill appreciation (50% = 5,000 bps).
+/// Proportional waterfall eliminates the fixed-rate break-even cliff when T-bill yields fall!
+pub const DEFAULT_CARRY_RATE_BPS: u64 = 5_000;
+
+/// Priority Mezzanine (`mUSDC`) share of realized USDY T-bill appreciation (35% = 3,500 bps).
+/// At 175% Short CR & 4.5% T-bill yield -> ~11% APR to Mezz, ~3.9% on debt to Seniors, +2.4% net carry to Short Juniors;
+/// at 2.0% T-bill yield -> ~4.9% APR to Mezz, ~1.75% to Seniors, +1.05% net carry to Short Juniors (never negative!).
+pub const DEFAULT_MEZZ_YIELD_BPS: u64 = 3_500;
+
+/// Floor fee paid directly to Long Pool on Internal USDC Settlement (75 bps; scales up to live Jupiter impact).
+pub const DEFAULT_INTERNAL_SETTLE_FEE_BPS: u64 = 75;
+
+/// Live DEX impact threshold above which keeper routes Stage-1 covers to Internal Settlement instead of DEX (200 bps).
+/// Keeps routine Stage-1 covers (~50-125 bps on Jupiter) on the DEX so Long Pool stays in spot stock!
+pub const DEX_STRESS_IMPACT_BPS: u64 = 200;
+
+/// Default USDY <-> USDC swap slippage bps (updated live from Jupiter USDY->USDC quote).
+pub const DEFAULT_USDY_SWAP_SLIP_BPS: u8 = 10;
+
+/// Max allowed oracle vs live DEX price deviation for discretionary Stage-1 Internal Settlement (100 bps).
+/// Note: Stage-2 Emergency Circuit Breaker NEVER deadlocks on divergence — it falls back to conservative settlement.
+pub const DEFAULT_MAX_ORACLE_DEV_BPS: u64 = 100;
+
+/// Max elapsed seconds credited in a single `accrue_carry` call (7 days) to prevent lump-sum accrual spikes.
+pub const MAX_ACCRUAL_ELAPSED_SECS: u128 = 7 * 86_400;
+
+/// Default liquidity-matched caps (dynamically updated on-chain via `update_caps` from live Jupiter Q_max(1%) depth):
+/// Formula with 0.5x CLMM crash haircut:
+///   safe_trade = 0.50 * Q_max(1%)
+///   max_long_tvl = safe_trade / 0.30   (~1.67 * Q_max(1%))
+///   max_short_debt = min(safe_trade, 0.50 * max_long_tvl)
+///   max_single_deposit = 0.10 * max_long_tvl
+pub const MAX_SINGLE_DEPOSIT_USD: u64 = 10_000 * PRICE_SCALE;
+pub const MAX_LONG_POOL_TVL_USD: u64 = 100_000 * PRICE_SCALE;
+pub const MAX_SHORT_DEBT_USD: u64 = 35_000 * PRICE_SCALE;
+
+/// Max slippage fee applied to Senior redemptions that require spot RWA sale or Short recall (200 bps)
+/// so first-mover bank-run redeemers pay their own liquidation slippage instead of socializing it!
+pub const MAX_REDEEM_SLIP_FEE_BPS: u64 = 200;
+
+/// Seconds per year and per day.
+pub const SECONDS_PER_YEAR: u128 = 31_536_000;
+pub const SECONDS_PER_DAY: u128 = 86_400;
+
+/// Default oracle staleness window (1 hour for demo).
+pub const DEFAULT_MAX_STALENESS_SECS: i64 = 3_600;

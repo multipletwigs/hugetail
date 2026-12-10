@@ -1,0 +1,24 @@
+{
+  "symbol": "AAPLx",
+  "name": "Apple xStock",
+  "coingeckoId": "apple-xstock",
+  "dex": {
+    "mint": "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
+    "decimals": 8
+  },
+  "tokens": {
+    "rwa": { "symbol": "fAAPL", "name": "Fake Apple xStock" },
+    "long": { "symbol": "xAAPL-L", "name": "Hugetail Long AAPL" },
+    "short": { "symbol": "xAAPL-S", "name": "Hugetail Short AAPL" }
+  },
+  "seed": {
+    "longRwa": 100,
+    "shortBorrowRwa": 30,
+    "deskRwaReserve": 500,
+    "deskUsdcReserve": 500000,
+    "ewmaVarE12": 289000000,
+    "dexImpactBps": 127,
+    "fakeRwaSupply": 1000,
+    "fakeUsdcSupply": 500000
+  }
+}

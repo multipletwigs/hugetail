@@ -1,0 +1,418 @@
+use anchor_lang::prelude::*;
+
+use crate::{
+    constants::{BPS_SCALE, MAX_REDEEM_SLIP_FEE_BPS, PRICE_SCALE},
+    error::ErrorCode,
+    math::{
+        long_junior_nav_e6, long_tvl_usd, mezz_nav_e6, remaining_short_borrow_capacity, rwa_to_usd,
+        short_cr_bps, short_junior_equity_usd, short_junior_nav_e6, short_vault_usd,
+        target_short_leverage_bps, usd_to_rwa, usdy_shares_for_usdc_in, usdy_shares_for_usdc_out,
+    },
+    state::Market,
+};
+
+#[derive(Accounts)]
+pub struct MarketUserAction {
+    pub user: Signer,
+    #[account(mut)]
+    pub market: Account<Market>,
+}
+
+/// Deposit RWA (`rwa_amount`) to mint yield-bearing Senior (`htUSD`) at live `senior_index_e6`.
+pub fn mint_senior(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(market.paused == 0, ErrorCode::MarketPaused);
+    require!(rwa_amount > 0, ErrorCode::InvalidAmount);
+
+    let deposit_usd = rwa_to_usd(rwa_amount, market.oracle_price_e6)?;
+    require!(
+        deposit_usd <= market.max_single_deposit_usd,
+        ErrorCode::DepositCapExceeded
+    );
+    require!(
+        long_tvl_usd(market)?
+            .checked_add(deposit_usd)
+            .ok_or(ErrorCode::MathOverflow)?
+            <= market.max_long_tvl_usd,
+        ErrorCode::PoolCapExceeded
+    );
+    let senior_shares_out = usd_to_rwa(deposit_usd, market.senior_index_e6)?;
+    require!(senior_shares_out > 0, ErrorCode::InvalidAmount);
+
+    market.long_rwa_spot = market
+        .long_rwa_spot
+        .checked_add(rwa_amount)
+        .ok_or(ErrorCode::MathOverflow)?;
+    market.senior_supply = market
+        .senior_supply
+        .checked_add(senior_shares_out)
+        .ok_or(ErrorCode::MathOverflow)?;
+
+    msg!("Minted yield-bearing senior htUSD");
+    Ok(())
+}
+
+/// Burn Senior (`htUSD`) shares to redeem USDC at live `senior_index_e6` ($1.00 + accrued yield!).
+/// Waterfall: `long_usdc_buffer` -> `long_rwa_spot` -> **Forced Short Recall** (from Short USDY vault).
+pub fn redeem_senior(ctx: &mut Context<MarketUserAction>, senior_shares: u64) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(market.paused == 0, ErrorCode::MarketPaused);
+    require!(senior_shares > 0, ErrorCode::InvalidAmount);
+    require!(
+        senior_shares <= market.senior_supply,
+        ErrorCode::InsufficientLiquidity
+    );
+
+    let mut remaining = rwa_to_usd(senior_shares, market.senior_index_e6)?;
+
+    let from_buffer = remaining.min(market.long_usdc_buffer);
+    market.long_usdc_buffer -= from_buffer;
+    remaining -= from_buffer;
+
+    // Anti-bank-run slippage fee: if redemption exceeds liquid USDC buffer and forces spot RWA sale / Short recall,
+    // the exiting Senior pays live liquidation slippage (capped at 200 bps) instead of dumping it onto remaining holders!
+    if remaining > 0 {
+        let slip_fee_bps = market.dex_impact_bps.min(MAX_REDEEM_SLIP_FEE_BPS) as u128;
+        let fee_usd = u64::try_from(
+            (remaining as u128)
+                .checked_mul(slip_fee_bps)
+                .ok_or(ErrorCode::MathOverflow)?
+                / (BPS_SCALE as u128),
+        )
+        .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+        remaining = remaining.saturating_sub(fee_usd);
+    }
+
+    if remaining > 0 && market.long_rwa_spot > 0 && market.desk_usdc_reserve > 0 {
+        let spot_usd = rwa_to_usd(market.long_rwa_spot, market.oracle_price_e6)?;
+        let from_spot_usd = remaining.min(spot_usd).min(market.desk_usdc_reserve);
+        let rwa_sold = usd_to_rwa(from_spot_usd, market.oracle_price_e6)?.min(market.long_rwa_spot);
+        let actual_usd = rwa_to_usd(rwa_sold, market.oracle_price_e6)?.min(market.desk_usdc_reserve);
+        market.long_rwa_spot -= rwa_sold;
+        market.desk_rwa_reserve = market
+            .desk_rwa_reserve
+            .checked_add(rwa_sold)
+            .ok_or(ErrorCode::MathOverflow)?;
+        market.desk_usdc_reserve -= actual_usd;
+        remaining = remaining.saturating_sub(actual_usd);
+    }
+
+    if remaining > 0 && market.short_rwa_debt > 0 {
+        let rwa_to_recall = usd_to_rwa(remaining, market.oracle_price_e6)?
+            .min(market.short_rwa_debt)
+            .min(market.long_rwa_lent);
+        let recall_usd = rwa_to_usd(rwa_to_recall, market.oracle_price_e6)?;
+        let shares_needed =
+            usdy_shares_for_usdc_out(recall_usd, market.usdy_price_e6, market.usdy_swap_slip_bps)?;
+        require!(
+            shares_needed <= market.short_usdy_shares,
+            ErrorCode::InsufficientLiquidity
+        );
+        market.short_usdy_shares -= shares_needed;
+        market.short_rwa_debt -= rwa_to_recall;
+        market.long_rwa_lent -= rwa_to_recall;
+        market.recall_count = market
+            .recall_count
+            .checked_add(1)
+            .ok_or(ErrorCode::MathOverflow)?;
+        remaining = remaining.saturating_sub(recall_usd);
+    }
+
+    let dust_allowance = (market.oracle_price_e6 / PRICE_SCALE) + 100;
+    require!(remaining <= dust_allowance, ErrorCode::InsufficientLiquidity);
+    market.senior_supply -= senior_shares;
+    msg!("Redeemed yield-bearing senior htUSD");
+    Ok(())
+}
+
+pub fn mint_long(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(market.paused == 0, ErrorCode::MarketPaused);
+    require!(rwa_amount > 0, ErrorCode::InvalidAmount);
+
+    let nav = long_junior_nav_e6(market)?;
+    require!(nav > 0, ErrorCode::InsufficientCollateral);
+
+    let deposit_usd = rwa_to_usd(rwa_amount, market.oracle_price_e6)?;
+    require!(
+        deposit_usd <= market.max_single_deposit_usd,
+        ErrorCode::DepositCapExceeded
+    );
+    require!(
+        long_tvl_usd(market)?
+            .checked_add(deposit_usd)
+            .ok_or(ErrorCode::MathOverflow)?
+            <= market.max_long_tvl_usd,
+        ErrorCode::PoolCapExceeded
+    );
+    let shares_out = u64::try_from(
+        (deposit_usd as u128)
+            .checked_mul(PRICE_SCALE as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (nav as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+    require!(shares_out > 0, ErrorCode::InvalidAmount);
+
+    market.long_rwa_spot = market
+        .long_rwa_spot
+        .checked_add(rwa_amount)
+        .ok_or(ErrorCode::MathOverflow)?;
+    market.long_junior_supply = market
+        .long_junior_supply
+        .checked_add(shares_out)
+        .ok_or(ErrorCode::MathOverflow)?;
+
+    msg!("Minted long junior shares");
+    Ok(())
+}
+
+pub fn redeem_long(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(market.paused == 0, ErrorCode::MarketPaused);
+    require!(shares > 0, ErrorCode::InvalidAmount);
+    require!(shares <= market.long_junior_supply, ErrorCode::ZeroSupply);
+
+    let nav = long_junior_nav_e6(market)?;
+    let usd_value = u64::try_from(
+        (shares as u128)
+            .checked_mul(nav as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (PRICE_SCALE as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+    let rwa_out = usd_to_rwa(usd_value, market.oracle_price_e6)?;
+    require!(
+        rwa_out <= market.long_rwa_spot,
+        ErrorCode::InsufficientLiquidity
+    );
+
+    market.long_rwa_spot -= rwa_out;
+    market.long_junior_supply -= shares;
+
+    msg!("Redeemed long junior shares");
+    Ok(())
+}
+
+pub fn open_short(ctx: &mut Context<MarketUserAction>, usdc_margin: u64) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(market.paused == 0, ErrorCode::MarketPaused);
+    require!(usdc_margin > 0, ErrorCode::InvalidAmount);
+    require!(
+        usdc_margin <= market.max_single_deposit_usd,
+        ErrorCode::DepositCapExceeded
+    );
+
+    let nav = short_junior_nav_e6(market)?;
+    require!(nav > 0, ErrorCode::InsufficientCollateral);
+
+    let target_l = target_short_leverage_bps(market.ewma_var_e12) as u128;
+    let borrow_usd = u64::try_from(
+        (usdc_margin as u128)
+            .checked_mul(target_l)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (BPS_SCALE as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+    let current_debt_usd = rwa_to_usd(market.short_rwa_debt, market.oracle_price_e6)?;
+    require!(
+        current_debt_usd
+            .checked_add(borrow_usd)
+            .ok_or(ErrorCode::MathOverflow)?
+            <= market.max_short_debt_usd,
+        ErrorCode::PoolCapExceeded
+    );
+
+    let borrow_rwa = usd_to_rwa(borrow_usd, market.oracle_price_e6)?;
+    let max_borrow = remaining_short_borrow_capacity(market)?;
+    require!(borrow_rwa <= max_borrow, ErrorCode::ShortBorrowCapExceeded);
+    require!(
+        borrow_usd <= market.desk_usdc_reserve,
+        ErrorCode::InsufficientLiquidity
+    );
+
+    let shares_out = u64::try_from(
+        (usdc_margin as u128)
+            .checked_mul(PRICE_SCALE as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (nav as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+    require!(shares_out > 0, ErrorCode::InvalidAmount);
+
+    let total_new_usd = usdc_margin
+        .checked_add(borrow_usd)
+        .ok_or(ErrorCode::MathOverflow)?;
+    let new_usdy_shares =
+        usdy_shares_for_usdc_in(total_new_usd, market.usdy_price_e6, market.usdy_swap_slip_bps)?;
+
+    market.long_rwa_spot -= borrow_rwa;
+    market.long_rwa_lent = market
+        .long_rwa_lent
+        .checked_add(borrow_rwa)
+        .ok_or(ErrorCode::MathOverflow)?;
+    market.desk_rwa_reserve = market
+        .desk_rwa_reserve
+        .checked_add(borrow_rwa)
+        .ok_or(ErrorCode::MathOverflow)?;
+    market.desk_usdc_reserve -= borrow_usd;
+
+    market.short_rwa_debt = market
+        .short_rwa_debt
+        .checked_add(borrow_rwa)
+        .ok_or(ErrorCode::MathOverflow)?;
+    market.short_usdy_shares = market
+        .short_usdy_shares
+        .checked_add(new_usdy_shares)
+        .ok_or(ErrorCode::MathOverflow)?;
+    market.short_junior_supply = market
+        .short_junior_supply
+        .checked_add(shares_out)
+        .ok_or(ErrorCode::MathOverflow)?;
+
+    msg!("Opened 2x short mirror position into USDY shares");
+    Ok(())
+}
+
+pub fn close_short(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(market.paused == 0, ErrorCode::MarketPaused);
+    require!(shares > 0, ErrorCode::InvalidAmount);
+    require!(
+        shares <= market.short_junior_supply && market.short_junior_supply > 0,
+        ErrorCode::ZeroSupply
+    );
+
+    let jr_eq = short_junior_equity_usd(market)?;
+    let payout_usd = u64::try_from(
+        (jr_eq as u128)
+            .checked_mul(shares as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (market.short_junior_supply as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+    let debt_to_repay = u64::try_from(
+        (market.short_rwa_debt as u128)
+            .checked_mul(shares as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (market.short_junior_supply as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+
+    let repay_cost_usd = rwa_to_usd(debt_to_repay, market.oracle_price_e6)?;
+    let total_vault_out_usd = payout_usd
+        .checked_add(repay_cost_usd)
+        .ok_or(ErrorCode::MathOverflow)?;
+    let vault_usd = short_vault_usd(market)?;
+    require!(
+        debt_to_repay <= market.desk_rwa_reserve,
+        ErrorCode::InsufficientLiquidity
+    );
+    require!(
+        total_vault_out_usd <= vault_usd,
+        ErrorCode::InsufficientCollateral
+    );
+    let shares_out = usdy_shares_for_usdc_out(
+        total_vault_out_usd,
+        market.usdy_price_e6,
+        market.usdy_swap_slip_bps,
+    )?
+    .min(market.short_usdy_shares);
+
+    market.desk_rwa_reserve -= debt_to_repay;
+    market.desk_usdc_reserve = market
+        .desk_usdc_reserve
+        .checked_add(repay_cost_usd)
+        .ok_or(ErrorCode::MathOverflow)?;
+
+    market.long_rwa_lent = market.long_rwa_lent.saturating_sub(debt_to_repay);
+    market.long_rwa_spot = market
+        .long_rwa_spot
+        .checked_add(debt_to_repay)
+        .ok_or(ErrorCode::MathOverflow)?;
+
+    market.short_rwa_debt -= debt_to_repay;
+    market.short_usdy_shares -= shares_out;
+    market.short_junior_supply -= shares;
+
+    msg!("Closed short mirror position");
+    Ok(())
+}
+
+/// Deposit USDC into the Short Mezzanine buffer (`mUSDC`) at live `mezz_nav_e6`.
+pub fn deposit_mezz(ctx: &mut Context<MarketUserAction>, usdc_amount: u64) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(market.paused == 0, ErrorCode::MarketPaused);
+    require!(usdc_amount > 0, ErrorCode::InvalidAmount);
+    require!(
+        usdc_amount <= market.max_single_deposit_usd,
+        ErrorCode::DepositCapExceeded
+    );
+
+    let nav = mezz_nav_e6(market)?;
+    require!(nav > 0, ErrorCode::InsufficientCollateral);
+    let shares_out = u64::try_from(
+        (usdc_amount as u128)
+            .checked_mul(PRICE_SCALE as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (nav as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+    require!(shares_out > 0, ErrorCode::InvalidAmount);
+
+    let new_usdy_shares =
+        usdy_shares_for_usdc_in(usdc_amount, market.usdy_price_e6, market.usdy_swap_slip_bps)?;
+    market.short_usdy_shares = market
+        .short_usdy_shares
+        .checked_add(new_usdy_shares)
+        .ok_or(ErrorCode::MathOverflow)?;
+    market.short_mezz_supply = market
+        .short_mezz_supply
+        .checked_add(shares_out)
+        .ok_or(ErrorCode::MathOverflow)?;
+
+    msg!("Deposited USDC into Short Mezzanine mUSDC buffer");
+    Ok(())
+}
+
+/// Withdraw USDC from the Short Mezzanine buffer (`mUSDC`) at live `mezz_nav_e6`.
+/// Guard: if short debt is active, post-withdrawal Short Pool CR must stay >= `short_lower_cr_bps` (150%)
+/// so Mezzanine LPs cannot yank the safety cushion during stress!
+pub fn withdraw_mezz(ctx: &mut Context<MarketUserAction>, mezz_shares: u64) -> Result<()> {
+    let market = &mut ctx.accounts.market;
+    require!(market.paused == 0, ErrorCode::MarketPaused);
+    require!(mezz_shares > 0, ErrorCode::InvalidAmount);
+    require!(
+        mezz_shares <= market.short_mezz_supply && market.short_mezz_supply > 0,
+        ErrorCode::ZeroSupply
+    );
+
+    let nav = mezz_nav_e6(market)?;
+    let payout_usd = u64::try_from(
+        (mezz_shares as u128)
+            .checked_mul(nav as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (PRICE_SCALE as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+    let shares_spent =
+        usdy_shares_for_usdc_out(payout_usd, market.usdy_price_e6, market.usdy_swap_slip_bps)?;
+    require!(
+        shares_spent <= market.short_usdy_shares,
+        ErrorCode::InsufficientLiquidity
+    );
+
+    market.short_usdy_shares -= shares_spent;
+    market.short_mezz_supply -= mezz_shares;
+
+    if market.short_rwa_debt > 0 {
+        let post_cr = short_cr_bps(market)?;
+        require!(
+            post_cr >= market.short_lower_cr_bps,
+            ErrorCode::InsufficientCollateral
+        );
+    }
+
+    msg!("Withdrew USDC from Short Mezzanine mUSDC buffer");
+    Ok(())
+}

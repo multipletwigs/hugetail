@@ -3,7 +3,10 @@
   "private": true,
   "scripts": {
     "build": "anchor build",
-    "demo:surfpool": "anchor build && node examples/surfpool.mjs",
+    "demo:surfpool": "anchor build && node examples/surfpool.mjs --market scripts/markets/aapl.json",
+    "demo:mirror": "anchor build && node examples/bootstrap-mirror-demo.mjs --market scripts/markets/aapl.json",
+    "mints:create": "node scripts/create-fake-mints.mjs --market scripts/markets/aapl.json",
+    "mints:surfpool": "node scripts/create-fake-mints.mjs --surfpool --market scripts/markets/aapl.json",
     "test": "anchor test",
     "typecheck": "cargo check --locked --lib"
   },

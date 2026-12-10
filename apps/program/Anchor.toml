@@ -8,7 +8,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-hugetail_counter = "BLGcTdmPChJLQ3H4J2Jr2LALX8xXA574MruYmhAx7hRG"
+hugetail_counter = "huge49Pf3QDGoAtrGmhJzonx1UFggq6JTjMbgCFx4NH"
 
 [provider]
 cluster = "localnet"

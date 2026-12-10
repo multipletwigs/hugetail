@@ -20,8 +20,10 @@ import {
   signTransactionMessageWithSigners,
 } from "@solana/kit";
 import { Surfnet } from "@solana/surfpool";
+import { loadMarketConfig } from "../scripts/lib/market-config.mjs";
 
-const mint = address("XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp"); // Mainnet AAPLx
+const market = await loadMarketConfig();
+const mint = address(market.dex.mint); // Mainnet mint of the market's RWA
 const target = new URL("../target/", import.meta.url);
 const idl = JSON.parse(
   await readFile(new URL("idl/hugetail_counter.json", target), "utf8"),
@@ -51,7 +53,7 @@ try {
   assert.equal(
     mintInfo?.data.parsed.type,
     "mint",
-    "AAPLx mint unavailable on the fork",
+    `${market.symbol} mint unavailable on the fork`,
   );
   const { value: blockhash } = await rpc.getLatestBlockhash().send();
   const message = pipe(
@@ -103,7 +105,7 @@ try {
   assert.equal(getAddressDecoder().decode(record.data.subarray(8, 40)), mint);
   const rawSupply = Buffer.from(record.data).readBigUInt64LE(40);
   assert.equal(rawSupply, BigInt(mintInfo.data.parsed.info.supply));
-  console.log("AAPLx snapshot verified on the local Surfpool fork");
+  console.log(`${market.symbol} snapshot verified on the local Surfpool fork`);
   console.log("Mint:", mint, "\nRaw supply:", String(rawSupply));
   console.log("Local transaction:", getSignatureFromTransaction(transaction));
 } finally {
