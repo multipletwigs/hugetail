@@ -36,6 +36,14 @@ Nothing in the program, API or web app names a specific asset. Each market is de
 
 The API needs `MARKET_CONFIG` to point at one of these files (relative paths resolve against the repository root). Set it in the root `.env`, or run `pnpm dev:aapl` to start everything with the demo market. The program scripts take the same file as `--market <path>`; the package scripts below pass the demo market.
 
+To add a market for any mainnet token, pass its mint to the clone script:
+
+```sh
+pnpm --filter @hugetail/program market:clone --mint <mainnet mint address>
+```
+
+It reads the mint's decimals from mainnet and its ticker, name, price-feed id and 30-day volatility from CoinGecko, writes `apps/program/scripts/markets/<ticker>.json`, then creates the stand-in mints (fake RWA, fake USDC and the three tranche tokens) on `SOLANA_RPC_URL`, which defaults to devnet, signed by `SOLANA_KEYPAIR_PATH`. Add `--surfpool` to create them on a throwaway local validator instead, or `--config-only` to write just the config.
+
 ## Run the mint snapshot example on Surfpool
 
 From the repository root:
