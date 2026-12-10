@@ -11,12 +11,38 @@ use crate::{
     state::Market,
 };
 
+/// Bookkeeping-only tranche actions that move no tokens. Reserved for the market's keeper or
+/// authority (desk operations and tests); users trade through `buy` / `sell`, which settle in USDC.
 #[derive(Accounts)]
 pub struct MarketUserAction {
     pub user: Signer,
     #[account(mut)]
     pub market: Account<Market>,
 }
+
+macro_rules! desk_action {
+    ($name:ident, $apply:ident) => {
+        pub fn $name(ctx: &mut Context<MarketUserAction>, amount: u64) -> Result<()> {
+            let user = *ctx.accounts.user.address();
+            let market = &mut ctx.accounts.market;
+            require!(
+                user == market.keeper || user == market.authority,
+                ErrorCode::Unauthorized
+            );
+            $apply(market, amount)?;
+            Ok(())
+        }
+    };
+}
+
+desk_action!(mint_senior, apply_mint_senior);
+desk_action!(redeem_senior, apply_redeem_senior);
+desk_action!(mint_long, apply_mint_long);
+desk_action!(redeem_long, apply_redeem_long);
+desk_action!(open_short, apply_open_short);
+desk_action!(close_short, apply_close_short);
+desk_action!(deposit_mezz, apply_deposit_mezz);
+desk_action!(withdraw_mezz, apply_withdraw_mezz);
 
 /// Every user action prices against `oracle_price_e6`, so it is rejected once the keeper's last
 /// publish is older than `max_staleness_secs`.
@@ -29,8 +55,7 @@ fn require_fresh_oracle(market: &Market) -> Result<()> {
 }
 
 /// Deposit RWA (`rwa_amount`) to mint yield-bearing Senior (`htUSD`) at live `senior_index_e6`.
-pub fn mint_senior(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+pub fn apply_mint_senior(market: &mut Market, rwa_amount: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
     require!(rwa_amount > 0, ErrorCode::InvalidAmount);
@@ -59,14 +84,12 @@ pub fn mint_senior(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Resu
         .checked_add(senior_shares_out)
         .ok_or(ErrorCode::MathOverflow)?;
 
-    msg!("Minted yield-bearing senior htUSD");
-    Ok(())
+    Ok(senior_shares_out)
 }
 
 /// Burn Senior (`htUSD`) shares to redeem USDC at live `senior_index_e6` ($1.00 + accrued yield!).
 /// Waterfall: `long_usdc_buffer` -> `long_rwa_spot` -> **Forced Short Recall** (from Short USDY vault).
-pub fn redeem_senior(ctx: &mut Context<MarketUserAction>, senior_shares: u64) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+pub fn apply_redeem_senior(market: &mut Market, senior_shares: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
     require!(senior_shares > 0, ErrorCode::InvalidAmount);
@@ -76,6 +99,7 @@ pub fn redeem_senior(ctx: &mut Context<MarketUserAction>, senior_shares: u64) ->
     );
 
     let mut remaining = rwa_to_usd(senior_shares, market.senior_index_e6)?;
+    let mut payout_usd = remaining;
 
     let from_buffer = remaining.min(market.long_usdc_buffer);
     market.long_usdc_buffer -= from_buffer;
@@ -93,6 +117,7 @@ pub fn redeem_senior(ctx: &mut Context<MarketUserAction>, senior_shares: u64) ->
         )
         .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
         remaining = remaining.saturating_sub(fee_usd);
+        payout_usd = payout_usd.saturating_sub(fee_usd);
     }
 
     if remaining > 0 && market.long_rwa_spot > 0 && market.desk_usdc_reserve > 0 {
@@ -133,12 +158,11 @@ pub fn redeem_senior(ctx: &mut Context<MarketUserAction>, senior_shares: u64) ->
     let dust_allowance = (market.oracle_price_e6 / PRICE_SCALE) + 100;
     require!(remaining <= dust_allowance, ErrorCode::InsufficientLiquidity);
     market.senior_supply -= senior_shares;
-    msg!("Redeemed yield-bearing senior htUSD");
-    Ok(())
+    // Whatever dust could not be sourced is not paid out.
+    Ok(payout_usd.saturating_sub(remaining))
 }
 
-pub fn mint_long(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+pub fn apply_mint_long(market: &mut Market, rwa_amount: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
     require!(rwa_amount > 0, ErrorCode::InvalidAmount);
@@ -176,12 +200,10 @@ pub fn mint_long(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Result
         .checked_add(shares_out)
         .ok_or(ErrorCode::MathOverflow)?;
 
-    msg!("Minted long junior shares");
-    Ok(())
+    Ok(shares_out)
 }
 
-pub fn redeem_long(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+pub fn apply_redeem_long(market: &mut Market, shares: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
     require!(shares > 0, ErrorCode::InvalidAmount);
@@ -204,12 +226,10 @@ pub fn redeem_long(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<(
     market.long_rwa_spot -= rwa_out;
     market.long_junior_supply -= shares;
 
-    msg!("Redeemed long junior shares");
-    Ok(())
+    Ok(rwa_out)
 }
 
-pub fn open_short(ctx: &mut Context<MarketUserAction>, usdc_margin: u64) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+pub fn apply_open_short(market: &mut Market, usdc_margin: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
     require!(usdc_margin > 0, ErrorCode::InvalidAmount);
@@ -285,12 +305,10 @@ pub fn open_short(ctx: &mut Context<MarketUserAction>, usdc_margin: u64) -> Resu
         .checked_add(shares_out)
         .ok_or(ErrorCode::MathOverflow)?;
 
-    msg!("Opened 2x short mirror position into USDY shares");
-    Ok(())
+    Ok(shares_out)
 }
 
-pub fn close_short(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+pub fn apply_close_short(market: &mut Market, shares: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
     require!(shares > 0, ErrorCode::InvalidAmount);
@@ -351,13 +369,11 @@ pub fn close_short(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<(
     market.short_usdy_shares -= shares_out;
     market.short_junior_supply -= shares;
 
-    msg!("Closed short mirror position");
-    Ok(())
+    Ok(payout_usd)
 }
 
 /// Deposit USDC into the Short Mezzanine buffer (`mUSDC`) at live `mezz_nav_e6`.
-pub fn deposit_mezz(ctx: &mut Context<MarketUserAction>, usdc_amount: u64) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+pub fn apply_deposit_mezz(market: &mut Market, usdc_amount: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
     require!(usdc_amount > 0, ErrorCode::InvalidAmount);
@@ -388,15 +404,13 @@ pub fn deposit_mezz(ctx: &mut Context<MarketUserAction>, usdc_amount: u64) -> Re
         .checked_add(shares_out)
         .ok_or(ErrorCode::MathOverflow)?;
 
-    msg!("Deposited USDC into Short Mezzanine mUSDC buffer");
-    Ok(())
+    Ok(shares_out)
 }
 
 /// Withdraw USDC from the Short Mezzanine buffer (`mUSDC`) at live `mezz_nav_e6`.
 /// Guard: if short debt is active, post-withdrawal Short Pool CR must stay >= `short_lower_cr_bps` (150%)
 /// so Mezzanine LPs cannot yank the safety cushion during stress!
-pub fn withdraw_mezz(ctx: &mut Context<MarketUserAction>, mezz_shares: u64) -> Result<()> {
-    let market = &mut ctx.accounts.market;
+pub fn apply_withdraw_mezz(market: &mut Market, mezz_shares: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
     require!(mezz_shares > 0, ErrorCode::InvalidAmount);
@@ -431,6 +445,5 @@ pub fn withdraw_mezz(ctx: &mut Context<MarketUserAction>, mezz_shares: u64) -> R
         );
     }
 
-    msg!("Withdrew USDC from Short Mezzanine mUSDC buffer");
-    Ok(())
+    Ok(payout_usd)
 }

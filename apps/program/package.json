@@ -8,6 +8,8 @@
     "mints:create": "node scripts/create-fake-mints.mjs --market scripts/markets/aapl.json",
     "mints:surfpool": "node scripts/create-fake-mints.mjs --surfpool --market scripts/markets/aapl.json",
     "market:clone": "node scripts/clone-market.mjs",
+    "market:launch": "node scripts/launch-market.mjs",
+    "market:launch:surfpool": "anchor build && node scripts/launch-market.mjs --surfpool --market scripts/markets/nvdax.json --market scripts/markets/spyx.json --market scripts/markets/tslax.json",
     "test": "anchor test",
     "typecheck": "cargo check --locked --lib"
   },

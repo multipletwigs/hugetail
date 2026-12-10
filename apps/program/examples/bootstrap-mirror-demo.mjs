@@ -252,14 +252,14 @@ try {
   );
 
   const acct = await fetchEncodedAccount(rpc, marketPda, { commitment: "confirmed" });
-  assert.ok(acct.exists && acct.data.length === 584, "Market PDA should be 584 bytes");
+  assert.ok(acct.exists && acct.data.length === 616, "Market PDA should be 616 bytes");
   const buf = Buffer.from(acct.data);
   const rebalanceCount = buf.readBigUInt64LE(8 + 38 * 8);
   assert.equal(rebalanceCount, 2n);
 
   console.log("Shorttail 2x Surfpool demo verified with LIVE CoinGecko Pro prices!");
   console.log(`Live CG Pro -> ${market.symbol}: $${rwaUsd.toFixed(2)} | USDY: $${usdyUsd.toFixed(4)}`);
-  console.log("Market PDA (584B):", marketPda);
+  console.log("Market PDA (616B):", marketPda);
   console.log("initialize_market:", initSig);
   console.log("publish_price (-15%):", pubCrashSig);
   console.log("rebalance_long:", rebLongSig);

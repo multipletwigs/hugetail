@@ -1,15 +1,17 @@
 import {
   AccountRole,
   address,
-  appendTransactionMessageInstruction,
+  appendTransactionMessageInstructions,
   assertIsTransactionWithBlockhashLifetime,
+  compileTransaction,
   createKeyPairSignerFromBytes,
   createSolanaRpc,
   createSolanaRpcSubscriptions,
   createTransactionMessage,
-  fetchEncodedAccount,
   fixDecoderSize,
   getAddressDecoder,
+  getBase64EncodedWireTransaction,
+  getBase64Encoder,
   getBooleanEncoder,
   getBytesDecoder,
   getConstantEncoder,
@@ -25,20 +27,36 @@ import {
   getU8Encoder,
   pipe,
   sendAndConfirmTransactionFactory,
+  setTransactionMessageFeePayer,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
   type Address,
+  type Base64EncodedWireTransaction,
   type Encoder,
+  type Instruction,
   type KeyPairSigner,
   type ReadonlyUint8Array
 } from "@solana/kit"
 import { readFile } from "node:fs/promises"
+import { homedir } from "node:os"
 import type { MarketState } from "./engine.ts"
+import {
+  PROGRAM_ID,
+  SYSTEM_PROGRAM,
+  ataOf,
+  createAtaIx,
+  marketAddresses,
+  marketPda,
+  mintToIx,
+  tradeIx,
+  transferSolIx,
+  type MarketAddresses,
+  type TrancheName
+} from "./program.ts"
 
-export const PROGRAM_ID = address(
-  process.env.HUGETAIL_PROGRAM_ID ?? "huge49Pf3QDGoAtrGmhJzonx1UFggq6JTjMbgCFx4NH"
-)
+export { PROGRAM_ID }
+
 
 // Exact Anchor v2 IDL discriminators from apps/program/target/idl/hugetail_counter.json
 const DISC = {
@@ -123,6 +141,7 @@ const marketDecoder = getStructDecoder([
   ["seniorMint", addr],
   ["longMint", addr],
   ["shortMint", addr],
+  ["mezzMint", addr],
 
   ["bump", u8],
   ["paused", u8],
@@ -174,9 +193,227 @@ const rebalanceShortEncoder = ixEncoder(
 
 const amountArgs = getStructEncoder([["amount", getU64Encoder()]])
 
+/** `ErrorCode` messages from `apps/program/src/error.rs`, in order (Anchor numbers them from 6000). */
+const PROGRAM_ERRORS = [
+  "Custom error",
+  "This wallet is not allowed to do that",
+  "Amount must be greater than zero",
+  "The oracle price is invalid",
+  "The oracle price is stale; try again in a few seconds",
+  "The oracle and DEX prices are too far apart",
+  "Arithmetic overflow",
+  "The pool does not have enough collateral for this trade",
+  "The pool does not have enough liquidity for this trade",
+  "The short pool has reached its borrow limit",
+  "The pool is already balanced",
+  "Invalid risk parameters",
+  "You are selling more shares than exist",
+  "This market is paused",
+  "The amount is above the per-trade limit",
+  "The pool has reached its size limit",
+  "Unknown tranche",
+  "An account does not match this market",
+  "Trading is already enabled",
+  "The price moved too far while you were signing; try again"
+]
+
+/** Turns a failed preflight into a sentence a trader can act on. */
+function explainSendError(err: unknown): string {
+  const text = JSON.stringify(
+    [(err as { context?: unknown })?.context, (err as { cause?: { context?: unknown } })?.cause?.context],
+    (_key, value) => (typeof value === "bigint" ? value.toString() : value)
+  )
+  const custom = /custom program error: 0x([0-9a-f]+)/i.exec(text) ?? /"Custom":"?(\d+)/.exec(text)
+  if (custom) {
+    const code = custom[0].includes("0x") ? parseInt(custom[1]!, 16) : Number(custom[1])
+    if (code >= 6000 && PROGRAM_ERRORS[code - 6000]) return PROGRAM_ERRORS[code - 6000]!
+    if (code === 1) return "Not enough tokens in your wallet for this trade"
+  }
+  if (/insufficient (funds|lamports)/i.test(text)) return "Not enough SOL in your wallet to pay the fee"
+  if (/blockhash not found/i.test(text)) return "The transaction expired before it was sent; try again"
+  return "The transaction was rejected by the network"
+}
+
+/** A connection to the cluster the markets live on, signing as the keeper. */
+export interface Chain {
+  readonly rpcUrl: string
+  /** "devnet", "localnet" or "custom", for display and explorer links. */
+  readonly cluster: string
+  readonly keeperAddress: Address
+  /** Signs and confirms a transaction paid for by the keeper. */
+  send(instructions: Instruction[]): Promise<string>
+  /** The raw data of each account, or null where it does not exist. */
+  accountData(addresses: Address[]): Promise<(Uint8Array | null)[]>
+  /** Token amounts (raw units) held by each token account; 0 where it does not exist. */
+  tokenAmounts(tokenAccounts: Address[]): Promise<bigint[]>
+  solBalance(owner: Address): Promise<bigint>
+  /** Tops a wallet up with fee SOL when it is nearly empty and mints it `usdcAmount` fake USDC. */
+  faucet(wallet: Address, usdcMint: Address, usdcAmount: bigint): Promise<string>
+  /** An unsigned, base64 transaction paid for by `wallet` that makes its token accounts and trades. */
+  buildTrade(input: BuildTradeInput): Promise<string>
+  /** Submits a wallet-signed base64 transaction and waits for it to confirm. */
+  sendSigned(base64Transaction: string): Promise<string>
+}
+
+export interface BuildTradeInput {
+  wallet: Address
+  usdcMint: Address
+  addresses: MarketAddresses
+  tranche: TrancheName
+  side: "buy" | "sell"
+  amount: bigint
+  minOut: bigint
+}
+
+const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+const FEE_TOP_UP_LAMPORTS = 20_000_000n
+const FEE_TOP_UP_BELOW_LAMPORTS = 10_000_000n
+const base64 = getBase64Encoder()
+
+/** Connects as the keeper when `KEEPER_KEYPAIR_PATH` or `KEEPER_SECRET_KEY_JSON` is set. */
+export async function tryCreateChain(): Promise<Chain | undefined> {
+  const keeperKeyPath = process.env.KEEPER_KEYPAIR_PATH
+  const keeperKeyJson = process.env.KEEPER_SECRET_KEY_JSON
+  if (!keeperKeyPath && !keeperKeyJson) return undefined
+
+  const rpcUrl = process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899"
+  const wsUrl = process.env.SOLANA_WS_URL ?? rpcUrl.replace(/^http/, "ws").replace(":8899", ":8900")
+  const host = new URL(rpcUrl).hostname
+  const cluster = host.includes("devnet")
+    ? "devnet"
+    : host === "127.0.0.1" || host === "localhost"
+      ? "localnet"
+      : "custom"
+  const rpc = createSolanaRpc(rpcUrl)
+  const confirm = sendAndConfirmTransactionFactory({
+    rpc,
+    rpcSubscriptions: createSolanaRpcSubscriptions(wsUrl)
+  })
+  // The keeper sets prices and mints fake USDC: it must never run against mainnet.
+  if ((await rpc.getGenesisHash().send()) === MAINNET_GENESIS) {
+    console.warn("KEEPER key ignored: SOLANA_RPC_URL points at mainnet. Running paper markets.")
+    return undefined
+  }
+
+  const rawKey = keeperKeyJson
+    ? (JSON.parse(keeperKeyJson) as number[])
+    : (JSON.parse(await readFile(keeperKeyPath!.replace(/^~/, homedir()), "utf8")) as number[])
+  const keeper: KeyPairSigner = await createKeyPairSignerFromBytes(Uint8Array.from(rawKey))
+
+  async function send(instructions: Instruction[]): Promise<string> {
+    const { value: blockhash } = await rpc.getLatestBlockhash().send()
+    const tx = await signTransactionMessageWithSigners(
+      pipe(
+        createTransactionMessage({ version: 0 }),
+        (m) => setTransactionMessageFeePayerSigner(keeper, m),
+        (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
+        (m) => appendTransactionMessageInstructions(instructions, m)
+      )
+    )
+    assertIsTransactionWithBlockhashLifetime(tx)
+    await confirm(tx, { commitment: "confirmed", abortSignal: AbortSignal.timeout(30_000) })
+    return String(getSignatureFromTransaction(tx))
+  }
+
+  async function accountData(addresses: Address[]): Promise<(Uint8Array | null)[]> {
+    if (addresses.length === 0) return []
+    const { value } = await rpc
+      .getMultipleAccounts(addresses, { commitment: "confirmed", encoding: "base64" })
+      .send()
+    return value.map((acct) => (acct ? new Uint8Array(base64.encode(acct.data[0])) : null))
+  }
+
+  return {
+    rpcUrl,
+    cluster,
+    keeperAddress: keeper.address,
+    send,
+    accountData,
+    async tokenAmounts(tokenAccounts) {
+      // An SPL token account stores its amount as a u64 after the 32-byte mint and owner.
+      const data = await accountData(tokenAccounts)
+      return data.map((d) => (d && d.length >= 72 ? u64.decode(d, 64) : 0n))
+    },
+    async solBalance(owner) {
+      return (await rpc.getBalance(owner, { commitment: "confirmed" }).send()).value
+    },
+    async faucet(wallet, usdcMint, usdcAmount) {
+      const ata = await ataOf(wallet, usdcMint)
+      const lamports = (await rpc.getBalance(wallet, { commitment: "confirmed" }).send()).value
+      return send([
+        ...(lamports < FEE_TOP_UP_BELOW_LAMPORTS
+          ? [transferSolIx(keeper, wallet, FEE_TOP_UP_LAMPORTS)]
+          : []),
+        createAtaIx(keeper, ata, wallet, usdcMint),
+        mintToIx(usdcMint, ata, keeper, usdcAmount)
+      ])
+    },
+    async buildTrade(t) {
+      const shareMint = t.addresses.mints[t.tranche]
+      const [userUsdc, userShares] = await Promise.all([
+        ataOf(t.wallet, t.usdcMint),
+        ataOf(t.wallet, shareMint)
+      ])
+      const { value: blockhash } = await rpc.getLatestBlockhash().send()
+      const message = pipe(
+        createTransactionMessage({ version: 0 }),
+        (m) => setTransactionMessageFeePayer(t.wallet, m),
+        (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
+        (m) =>
+          appendTransactionMessageInstructions(
+            [
+              createAtaIx(t.wallet, userUsdc, t.wallet, t.usdcMint),
+              createAtaIx(t.wallet, userShares, t.wallet, shareMint),
+              tradeIx({
+                side: t.side,
+                tranche: t.tranche,
+                amount: t.amount,
+                minOut: t.minOut,
+                user: t.wallet,
+                userUsdc,
+                userShares,
+                addresses: t.addresses
+              })
+            ],
+            m
+          )
+      )
+      return getBase64EncodedWireTransaction(compileTransaction(message))
+    },
+    async sendSigned(base64Transaction) {
+      const signature = await rpc
+        .sendTransaction(base64Transaction as Base64EncodedWireTransaction, {
+          encoding: "base64",
+          preflightCommitment: "confirmed"
+        })
+        .send()
+        .catch((err: unknown) => {
+          throw new Error(explainSendError(err))
+        })
+      const deadline = Date.now() + 45_000
+      while (Date.now() < deadline) {
+        const { value } = await rpc.getSignatureStatuses([signature]).send()
+        const status = value[0]
+        if (status?.err) throw new Error("The transaction failed on-chain")
+        if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") {
+          return String(signature)
+        }
+        await new Promise((r) => setTimeout(r, 500))
+      }
+      throw new Error("The transaction was sent but did not confirm in time")
+    }
+  }
+}
+
+/** Where a tradable market's accounts live. */
+export interface MarketChainInfo extends MarketAddresses {
+  usdcMint: Address
+}
+
 export interface OnChainBridge {
   readonly marketAddress: Address
-  readonly keeperAddress: Address
+  /** Set once trading is enabled on-chain (vault and tranche mints exist). */
+  readonly trading: MarketChainInfo | undefined
   fetchMarket(): Promise<MarketState>
   publishPrice(
     priceE6: bigint,
@@ -209,65 +446,50 @@ export interface OnChainBridge {
   ): Promise<string>
 }
 
-export async function tryCreateOnChainBridge(): Promise<OnChainBridge | undefined> {
-  const marketEnv = process.env.MARKET_ADDRESS
-  const keeperKeyPath = process.env.KEEPER_KEYPAIR_PATH
-  const keeperKeyJson = process.env.KEEPER_SECRET_KEY_JSON
+/**
+ * Drives the market account for `rwaMint` (or the explicit `marketEnv` address) on-chain.
+ * Returns undefined when that account does not exist on the cluster.
+ */
+export async function tryCreateOnChainBridge(
+  chain: Chain,
+  rwaMint: string,
+  marketEnv: string | undefined
+): Promise<OnChainBridge | undefined> {
+  const marketAddress = marketEnv ? address(marketEnv) : await marketPda(address(rwaMint))
 
-  if (!marketEnv || (!keeperKeyPath && !keeperKeyJson)) {
+  async function fetchMarket(): Promise<MarketState> {
+    const [data] = await chain.accountData([marketAddress])
+    if (!data) throw new Error(`Market account ${marketAddress} not found on ${chain.cluster}`)
+    return decodeMarketAccount(data)
+  }
+
+  let first: MarketState
+  try {
+    first = await fetchMarket()
+  } catch {
     return undefined
   }
+  const trading: MarketChainInfo | undefined =
+    first.mezzMint === SYSTEM_PROGRAM
+      ? undefined
+      : { ...(await marketAddresses(marketAddress)), usdcMint: address(first.usdcMint) }
 
-  const rpcUrl = process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899"
-  const wsUrl = process.env.SOLANA_WS_URL ?? rpcUrl.replace(/^http/, "ws").replace(":8899", ":8900")
-  const rpc = createSolanaRpc(rpcUrl)
-  const rpcSubscriptions = createSolanaRpcSubscriptions(wsUrl)
-  const confirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions })
-
-  const rawKey = keeperKeyJson
-    ? (JSON.parse(keeperKeyJson) as number[])
-    : (JSON.parse(await readFile(keeperKeyPath!, "utf8")) as number[])
-  const keeper: KeyPairSigner = await createKeyPairSignerFromBytes(Uint8Array.from(rawKey))
-  const marketAddress = address(marketEnv)
-
-  async function sendKeeperIx(data: ReadonlyUint8Array): Promise<string> {
-    const { value: blockhash } = await rpc.getLatestBlockhash().send()
-    const message = pipe(
-      createTransactionMessage({ version: 0 }),
-      (tx) => setTransactionMessageFeePayerSigner(keeper, tx),
-      (tx) => setTransactionMessageLifetimeUsingBlockhash(blockhash, tx),
-      (tx) =>
-        appendTransactionMessageInstruction(
-          {
-            programAddress: PROGRAM_ID,
-            accounts: [
-              { address: keeper.address, role: AccountRole.WRITABLE_SIGNER, signer: keeper },
-              { address: marketAddress, role: AccountRole.WRITABLE }
-            ],
-            data
-          },
-          tx
-        )
-    )
-    const tx = await signTransactionMessageWithSigners(message)
-    assertIsTransactionWithBlockhashLifetime(tx)
-    await confirm(tx, {
-      commitment: "confirmed",
-      abortSignal: AbortSignal.timeout(20_000)
-    })
-    return String(getSignatureFromTransaction(tx))
-  }
+  const sendKeeperIx = (data: ReadonlyUint8Array) =>
+    chain.send([
+      {
+        programAddress: PROGRAM_ID,
+        accounts: [
+          { address: chain.keeperAddress, role: AccountRole.READONLY_SIGNER },
+          { address: marketAddress, role: AccountRole.WRITABLE }
+        ],
+        data
+      }
+    ])
 
   return {
     marketAddress,
-    keeperAddress: keeper.address,
-    async fetchMarket() {
-      const acct = await fetchEncodedAccount(rpc, marketAddress, { commitment: "confirmed" })
-      if (!acct.exists) {
-        throw new Error(`Market account ${marketAddress} not found on RPC`)
-      }
-      return decodeMarketAccount(acct.data)
-    },
+    trading,
+    fetchMarket,
     publishPrice: (priceE6, usdyPriceE6, dexPriceE6, dexImpactBps, dexQuoteLive, usdySwapSlipBps, timestamp) =>
       sendKeeperIx(
         publishPriceEncoder.encode({

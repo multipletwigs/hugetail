@@ -800,6 +800,7 @@ mod tests {
             senior_mint: Address::default(),
             long_mint: Address::default(),
             short_mint: Address::default(),
+            mezz_mint: Address::default(),
             bump: 255,
             paused: 0,
             dex_quote_live: 1,

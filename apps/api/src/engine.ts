@@ -67,6 +67,8 @@ export interface MarketState {
   seniorMint: string
   longMint: string
   shortMint: string
+  /** The system program address until trading is enabled on-chain. */
+  mezzMint: string
 
   bump: number
   paused: number
@@ -284,6 +286,7 @@ export function createInitialMarketFromLiveData(args: {
     seniorMint: "htUSDSeniorMint1111111111111111111111111111",
     longMint: "LongJuniorMint11111111111111111111111111111",
     shortMint: "ShortJuniorMint1111111111111111111111111111",
+    mezzMint: "11111111111111111111111111111111",
 
     bump: 255,
     paused: 0,
@@ -609,7 +612,11 @@ export function applyAccrueCarry(
   if (m.usdyPriceE6 > m.lastAccruedUsdyPriceE6) {
     m.lastAccruedUsdyPriceE6 = m.usdyPriceE6
   }
-  if (nowSec > m.lastCarryTs) {
+  // The senior index has 6 decimals, so a leverage fee accrued over too short a window rounds to
+  // no change. Keep the clock where it was in that case so the fee keeps building until it is
+  // large enough to move the index, instead of being dropped. Mirrors the program.
+  const feeRoundedAway = longFeeUsd > 0n && shortCarryUsd === 0n && seniorIndexDelta === 0n
+  if (nowSec > m.lastCarryTs && !feeRoundedAway) {
     m.lastCarryTs = nowSec
   }
   return { shortCarryUsd, longFeeUsd, seniorIndexDelta, mezzIndexDelta }
@@ -626,7 +633,10 @@ export function applyMintSenior(m: MarketState, rwaAmount: bigint): bigint {
   return shares
 }
 
-export function applyRedeemSenior(m: MarketState, seniorShares: bigint): { recalledRwa: bigint } {
+export function applyRedeemSenior(
+  m: MarketState,
+  seniorShares: bigint
+): { recalledRwa: bigint; payoutUsd: bigint } {
   if (seniorShares <= 0n || seniorShares > m.seniorSupply) throw new Error("Invalid senior amount")
   let remaining = rwaToUsd(seniorShares, m.seniorIndexE6)
   const fromBuffer = minBigInt(remaining, m.longUsdcBuffer)
@@ -638,6 +648,7 @@ export function applyRedeemSenior(m: MarketState, seniorShares: bigint): { recal
     const feeUsd = (remaining * slipFeeBps) / BPS_SCALE
     remaining = remaining > feeUsd ? remaining - feeUsd : 0n
   }
+  const payoutUsd = fromBuffer + remaining
 
   if (remaining > 0n && m.longRwaSpot > 0n && m.deskUsdcReserve > 0n) {
     const spotUsd = rwaToUsd(m.longRwaSpot, m.oraclePriceE6)
@@ -669,7 +680,7 @@ export function applyRedeemSenior(m: MarketState, seniorShares: bigint): { recal
   const dustAllowance = m.oraclePriceE6 / PRICE_SCALE + 100n
   if (remaining > dustAllowance) throw new Error("Insufficient liquidity for senior redemption")
   m.seniorSupply -= seniorShares
-  return { recalledRwa }
+  return { recalledRwa, payoutUsd }
 }
 
 export function applyMintLong(m: MarketState, rwaAmount: bigint): bigint {

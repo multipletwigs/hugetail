@@ -99,6 +99,31 @@ pub mod hugetail_counter {
         tranche_ops::withdraw_mezz(ctx, mezz_shares)
     }
 
+    /// Creates the market's USDC vault and tranche share mints so users can `buy` and `sell`.
+    pub fn enable_trading(ctx: &mut Context<EnableTrading>) -> Result<()> {
+        trade::enable_trading(ctx)
+    }
+
+    /// Pay USDC, receive tranche shares (0 long, 1 short, 2 senior, 3 mezzanine).
+    pub fn buy(
+        ctx: &mut Context<Trade>,
+        tranche: u8,
+        usdc_amount: u64,
+        min_shares_out: u64,
+    ) -> Result<()> {
+        trade::buy(ctx, tranche, usdc_amount, min_shares_out)
+    }
+
+    /// Burn tranche shares, receive USDC.
+    pub fn sell(
+        ctx: &mut Context<Trade>,
+        tranche: u8,
+        shares: u64,
+        min_usdc_out: u64,
+    ) -> Result<()> {
+        trade::sell(ctx, tranche, shares, min_usdc_out)
+    }
+
     pub fn rebalance_long(ctx: &mut Context<RebalanceMarket>) -> Result<()> {
         rebalance::rebalance_long(ctx)
     }

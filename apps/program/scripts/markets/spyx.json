@@ -1,0 +1,33 @@
+{
+  "symbol": "SPYx",
+  "name": "SP500 xStock",
+  "coingeckoId": "sp500-xstock",
+  "dex": {
+    "mint": "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W",
+    "decimals": 8
+  },
+  "tokens": {
+    "rwa": {
+      "symbol": "fSPY",
+      "name": "Fake SP500 xStock"
+    },
+    "long": {
+      "symbol": "xSPY-L",
+      "name": "Hugetail Long SPY"
+    },
+    "short": {
+      "symbol": "xSPY-S",
+      "name": "Hugetail Short SPY"
+    }
+  },
+  "seed": {
+    "longRwa": 100,
+    "shortBorrowRwa": 30,
+    "deskRwaReserve": 500,
+    "deskUsdcReserve": 500000,
+    "ewmaVarE12": 114624513,
+    "dexImpactBps": 127,
+    "fakeRwaSupply": 1000,
+    "fakeUsdcSupply": 500000
+  }
+}

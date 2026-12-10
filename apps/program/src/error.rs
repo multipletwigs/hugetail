@@ -34,4 +34,12 @@ pub enum ErrorCode {
     DepositCapExceeded,
     #[msg("Pool TVL or short debt cap exceeded for current on-chain DEX depth")]
     PoolCapExceeded,
+    #[msg("Unknown tranche")]
+    InvalidTranche,
+    #[msg("Account does not match the market's mint or vault")]
+    InvalidMint,
+    #[msg("Trading is already enabled for this market")]
+    TradingAlreadyEnabled,
+    #[msg("Output is below the minimum the user accepted")]
+    SlippageExceeded,
 }

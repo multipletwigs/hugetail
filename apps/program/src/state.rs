@@ -14,7 +14,7 @@ pub struct MintSnapshot {
 
 /// Core Hugetail / Shorttail RWA Long + Short Mirror Pool market state.
 /// Ordered for zero implicit padding (`bytemuck::Pod` / `repr(C)`):
-/// 43 x 8-byte scalars (344B) + 7 x 32-byte addresses (224B) + 8 x 1-byte flags (8B) = 576B (+8B disc = 584B).
+/// 43 x 8-byte scalars (344B) + 8 x 32-byte addresses (256B) + 8 x 1-byte flags (8B) = 608B (+8B disc = 616B).
 #[account]
 pub struct Market {
     // Live market oracle state (CoinGecko Pro RWA spot, live USDY price, live Jupiter DEX price & impact, EWMA variance)
@@ -82,6 +82,8 @@ pub struct Market {
     pub senior_mint: Address,
     pub long_mint: Address,
     pub short_mint: Address,
+    /// Mezzanine share mint; the default address until `enable_trading` has run.
+    pub mezz_mint: Address,
 
     // Flags & bump (8 bytes total)
     pub bump: u8,

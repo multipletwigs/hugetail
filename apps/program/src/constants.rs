@@ -4,6 +4,14 @@ use anchor_lang::prelude::*;
 pub const SEED: &str = "anchor";
 
 pub const MARKET_SEED: &[u8] = b"market";
+/// PDA seeds (each followed by the market address) for the USDC vault and the tranche share mints.
+pub const VAULT_SEED: &[u8] = b"vault";
+pub const LONG_MINT_SEED: &[u8] = b"long";
+pub const SHORT_MINT_SEED: &[u8] = b"short";
+pub const SENIOR_MINT_SEED: &[u8] = b"senior";
+pub const MEZZ_MINT_SEED: &[u8] = b"mezz";
+/// Tranche shares and USDC all use 6 decimals, matching `PRICE_SCALE`.
+pub const SHARE_DECIMALS: u8 = 6;
 
 /// Fixed-point scale for USD prices and 6-decimal token amounts (RWA, USDC, USDY, htUSD, mUSDC, long & short junior shares).
 pub const PRICE_SCALE: u64 = 1_000_000;

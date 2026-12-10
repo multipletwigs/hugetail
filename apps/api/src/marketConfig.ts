@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { isAbsolute, resolve } from "node:path"
+import { basename, isAbsolute, resolve } from "node:path"
 
 export interface TokenLabel {
   symbol: string
@@ -8,6 +8,8 @@ export interface TokenLabel {
 
 /** Everything that is specific to one underlying RWA. Nothing else in the API names an asset. */
 export interface MarketConfig {
+  /** URL-safe key for the market, taken from the config file name. */
+  id: string
   /** Ticker of the priced RWA, shown next to oracle prices. */
   symbol: string
   name: string
@@ -16,6 +18,8 @@ export interface MarketConfig {
   /** Mainnet mint quoted against USDC on Jupiter for the DEX price and depth. */
   dex: { mint: string; decimals: number }
   tokens: { rwa: TokenLabel; long: TokenLabel; short: TokenLabel }
+  /** Address of the deployed `Market` account. When set (with a keeper key), the keeper drives it on-chain. */
+  marketAddress?: string
   /** Opening balances for the paper-trade market, in whole tokens / whole USD. */
   seed: {
     longRwa: number
@@ -46,17 +50,29 @@ function label(path: string, field: string, v: unknown): TokenLabel {
 }
 
 /**
- * Loads the market definition named by `MARKET_CONFIG` (a JSON file; relative paths resolve
- * against the repository root).
+ * Loads every market definition listed in `MARKET_CONFIGS` (comma-separated JSON files; relative
+ * paths resolve against the repository root).
  */
-export function loadMarketConfig(repoRoot: string): MarketConfig {
-  const raw = process.env.MARKET_CONFIG?.trim()
+export function loadMarketConfigs(repoRoot: string): MarketConfig[] {
+  const raw = (process.env.MARKET_CONFIGS ?? process.env.MARKET_CONFIG ?? "").trim()
   if (!raw) {
     throw new Error(
-      "MARKET_CONFIG is not set. Point it at a market config JSON, e.g. apps/program/scripts/markets/<name>.json"
+      "MARKET_CONFIGS is not set. List one or more market config JSON files, e.g. apps/program/scripts/markets/<name>.json"
     )
   }
-  const path = isAbsolute(raw) ? raw : resolve(repoRoot, raw)
+  const configs = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => loadMarketConfig(isAbsolute(entry) ? entry : resolve(repoRoot, entry)))
+  const ids = new Set(configs.map((c) => c.id))
+  if (ids.size !== configs.length) {
+    throw new Error("MARKET_CONFIGS lists two files with the same name")
+  }
+  return configs
+}
+
+function loadMarketConfig(path: string): MarketConfig {
   const cfg = JSON.parse(readFileSync(path, "utf8")) as Record<string, any>
 
   const decimals = num(path, "dex.decimals", cfg.dex?.decimals)
@@ -65,6 +81,8 @@ export function loadMarketConfig(repoRoot: string): MarketConfig {
   if (longRwa <= 0) fail(path, "seed.longRwa")
 
   return {
+    id: basename(path).replace(/\.json$/i, ""),
+    marketAddress: typeof cfg.marketAddress === "string" ? cfg.marketAddress : undefined,
     symbol: str(path, "symbol", cfg.symbol),
     name: str(path, "name", cfg.name),
     coingeckoId: str(path, "coingeckoId", cfg.coingeckoId),

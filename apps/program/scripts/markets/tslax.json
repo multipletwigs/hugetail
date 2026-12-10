@@ -1,0 +1,33 @@
+{
+  "symbol": "TSLAx",
+  "name": "Tesla xStock",
+  "coingeckoId": "tesla-xstock",
+  "dex": {
+    "mint": "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
+    "decimals": 8
+  },
+  "tokens": {
+    "rwa": {
+      "symbol": "fTSLA",
+      "name": "Fake Tesla xStock"
+    },
+    "long": {
+      "symbol": "xTSLA-L",
+      "name": "Hugetail Long TSLA"
+    },
+    "short": {
+      "symbol": "xTSLA-S",
+      "name": "Hugetail Short TSLA"
+    }
+  },
+  "seed": {
+    "longRwa": 100,
+    "shortBorrowRwa": 30,
+    "deskRwaReserve": 500,
+    "deskUsdcReserve": 500000,
+    "ewmaVarE12": 1528321957,
+    "dexImpactBps": 127,
+    "fakeRwaSupply": 1000,
+    "fakeUsdcSupply": 500000
+  }
+}

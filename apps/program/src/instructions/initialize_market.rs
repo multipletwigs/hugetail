@@ -157,6 +157,7 @@ pub fn handle_initialize_market(
     market.senior_mint = args.senior_mint;
     market.long_mint = args.long_mint;
     market.short_mint = args.short_mint;
+    market.mezz_mint = Address::default();
 
     market.bump = ctx.bumps.market;
     market.paused = 0;

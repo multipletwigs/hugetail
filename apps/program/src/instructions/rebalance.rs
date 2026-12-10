@@ -168,13 +168,20 @@ pub fn accrue_carry(ctx: &mut Context<RebalanceMarket>) -> Result<()> {
             .ok_or(ErrorCode::MathOverflow)?;
     }
 
+    // The senior index has 6 decimals, so a leverage fee accrued over too short a window rounds
+    // to no change. Keep the clock where it was in that case so the fee keeps building until it
+    // is large enough to move the index, instead of being dropped.
+    let fee_rounded_away = acc.long_leverage_fee_usd > 0
+        && acc.short_carry_usd == 0
+        && acc.new_senior_index_e6 == market.senior_index_e6;
+
     market.senior_index_e6 = acc.new_senior_index_e6;
     market.mezz_index_e6 = acc.new_mezz_index_e6;
 
     if market.usdy_price_e6 > market.last_accrued_usdy_price_e6 {
         market.last_accrued_usdy_price_e6 = market.usdy_price_e6;
     }
-    if now_ts > market.last_carry_ts {
+    if now_ts > market.last_carry_ts && !fee_rounded_away {
         market.last_carry_ts = now_ts;
     }
 

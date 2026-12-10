@@ -1,0 +1,33 @@
+{
+  "symbol": "NVDAx",
+  "name": "NVIDIA xStock",
+  "coingeckoId": "nvidia-xstock",
+  "dex": {
+    "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+    "decimals": 8
+  },
+  "tokens": {
+    "rwa": {
+      "symbol": "fNVDA",
+      "name": "Fake NVIDIA xStock"
+    },
+    "long": {
+      "symbol": "xNVDA-L",
+      "name": "Hugetail Long NVDA"
+    },
+    "short": {
+      "symbol": "xNVDA-S",
+      "name": "Hugetail Short NVDA"
+    }
+  },
+  "seed": {
+    "longRwa": 100,
+    "shortBorrowRwa": 30,
+    "deskRwaReserve": 500,
+    "deskUsdcReserve": 500000,
+    "ewmaVarE12": 3087210506,
+    "dexImpactBps": 127,
+    "fakeRwaSupply": 1000,
+    "fakeUsdcSupply": 500000
+  }
+}
