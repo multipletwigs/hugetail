@@ -462,6 +462,10 @@ export class SmallKeeper {
       this.market = await this.bridge.fetchMarket()
       summary = `${req.type} (${req.amount.toFixed(2)}) confirmed on-chain`
     } else {
+      // Mirrors the program: user actions reject a price older than `maxStalenessSecs`.
+      if (nowSec - this.market.oracleUpdatedTs > this.market.maxStalenessSecs) {
+        throw new Error("Oracle price is stale")
+      }
       switch (req.type) {
         case "mint_senior": {
           const shares = applyMintSenior(this.market, rawAmount)

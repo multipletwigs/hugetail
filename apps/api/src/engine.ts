@@ -234,7 +234,7 @@ export function createInitialMarketFromLiveData(args: {
     dexPriceE6: args.dexQuoteLive ? args.dexPriceE6 : 0n,
     dexImpactBps: args.dexImpactBps,
     oracleUpdatedTs: args.nowSec,
-    maxStalenessSecs: 3600n,
+    maxStalenessSecs: 60n,
     priceUpdateCount: 1n,
     ewmaVarE12: args.ewmaVarE12,
 

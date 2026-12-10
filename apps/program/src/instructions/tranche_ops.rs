@@ -18,10 +18,21 @@ pub struct MarketUserAction {
     pub market: Account<Market>,
 }
 
+/// Every user action prices against `oracle_price_e6`, so it is rejected once the keeper's last
+/// publish is older than `max_staleness_secs`.
+fn require_fresh_oracle(market: &Market) -> Result<()> {
+    let age_secs = Clock::get()?
+        .unix_timestamp
+        .saturating_sub(market.oracle_updated_ts);
+    require!(age_secs <= market.max_staleness_secs, ErrorCode::StaleOracle);
+    Ok(())
+}
+
 /// Deposit RWA (`rwa_amount`) to mint yield-bearing Senior (`htUSD`) at live `senior_index_e6`.
 pub fn mint_senior(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
     require!(rwa_amount > 0, ErrorCode::InvalidAmount);
 
     let deposit_usd = rwa_to_usd(rwa_amount, market.oracle_price_e6)?;
@@ -57,6 +68,7 @@ pub fn mint_senior(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Resu
 pub fn redeem_senior(ctx: &mut Context<MarketUserAction>, senior_shares: u64) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
     require!(senior_shares > 0, ErrorCode::InvalidAmount);
     require!(
         senior_shares <= market.senior_supply,
@@ -128,6 +140,7 @@ pub fn redeem_senior(ctx: &mut Context<MarketUserAction>, senior_shares: u64) ->
 pub fn mint_long(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
     require!(rwa_amount > 0, ErrorCode::InvalidAmount);
 
     let nav = long_junior_nav_e6(market)?;
@@ -170,6 +183,7 @@ pub fn mint_long(ctx: &mut Context<MarketUserAction>, rwa_amount: u64) -> Result
 pub fn redeem_long(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
     require!(shares > 0, ErrorCode::InvalidAmount);
     require!(shares <= market.long_junior_supply, ErrorCode::ZeroSupply);
 
@@ -197,6 +211,7 @@ pub fn redeem_long(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<(
 pub fn open_short(ctx: &mut Context<MarketUserAction>, usdc_margin: u64) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
     require!(usdc_margin > 0, ErrorCode::InvalidAmount);
     require!(
         usdc_margin <= market.max_single_deposit_usd,
@@ -277,6 +292,7 @@ pub fn open_short(ctx: &mut Context<MarketUserAction>, usdc_margin: u64) -> Resu
 pub fn close_short(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
     require!(shares > 0, ErrorCode::InvalidAmount);
     require!(
         shares <= market.short_junior_supply && market.short_junior_supply > 0,
@@ -343,6 +359,7 @@ pub fn close_short(ctx: &mut Context<MarketUserAction>, shares: u64) -> Result<(
 pub fn deposit_mezz(ctx: &mut Context<MarketUserAction>, usdc_amount: u64) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
     require!(usdc_amount > 0, ErrorCode::InvalidAmount);
     require!(
         usdc_amount <= market.max_single_deposit_usd,
@@ -381,6 +398,7 @@ pub fn deposit_mezz(ctx: &mut Context<MarketUserAction>, usdc_amount: u64) -> Re
 pub fn withdraw_mezz(ctx: &mut Context<MarketUserAction>, mezz_shares: u64) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
     require!(mezz_shares > 0, ErrorCode::InvalidAmount);
     require!(
         mezz_shares <= market.short_mezz_supply && market.short_mezz_supply > 0,

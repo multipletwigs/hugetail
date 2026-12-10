@@ -83,5 +83,6 @@ pub const MAX_REDEEM_SLIP_FEE_BPS: u64 = 200;
 pub const SECONDS_PER_YEAR: u128 = 31_536_000;
 pub const SECONDS_PER_DAY: u128 = 86_400;
 
-/// Default oracle staleness window (1 hour for demo).
-pub const DEFAULT_MAX_STALENESS_SECS: i64 = 3_600;
+/// Default oracle staleness window: user actions are rejected when the last published price is
+/// older than this (the keeper publishes every few seconds).
+pub const DEFAULT_MAX_STALENESS_SECS: i64 = 60;

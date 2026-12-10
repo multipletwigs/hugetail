@@ -243,6 +243,44 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     );
     send_ix!(svm, keeper, &[&keeper], caps_ix).expect("update_caps");
 
+    // The last publish is now 7 days old: user actions must reject the stale price until the keeper republishes.
+    let stale_mezz_ix = Instruction::new_with_bytes(
+        program_id,
+        &hugetail_counter::instruction::DepositMezz {
+            usdc_amount: 500 * PRICE_SCALE,
+        }
+        .data(),
+        hugetail_counter::accounts::MarketUserAction {
+            user: payer.pubkey(),
+            market: market_pda,
+        }
+        .to_account_metas(None),
+    );
+    assert!(
+        send_ix!(svm, payer, &[&payer], stale_mezz_ix).is_err(),
+        "user action must reject a price older than max_staleness_secs"
+    );
+
+    let fresh_ix = Instruction::new_with_bytes(
+        program_id,
+        &hugetail_counter::instruction::PublishPrice {
+            price_e6: 276 * PRICE_SCALE,
+            usdy_price_e6: 1_155_000,
+            dex_price_e6: 285 * PRICE_SCALE,
+            dex_impact_bps: 250,
+            dex_quote_live: true,
+            usdy_swap_slip_bps: 10,
+            timestamp: 1_700_000_000 + 7 * 86_400,
+        }
+        .data(),
+        hugetail_counter::accounts::PublishPrice {
+            keeper: keeper.pubkey(),
+            market: market_pda,
+        }
+        .to_account_metas(None),
+    );
+    send_ix!(svm, keeper, &[&keeper], fresh_ix).expect("publish_price refresh");
+
     // 7. Mezzanine door: verify >$2,000 dynamic single deposit cap rejects, then deposit $1,000 -> withdraw $400!
     let bad_whale_mezz = Instruction::new_with_bytes(
         program_id,
