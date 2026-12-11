@@ -23,6 +23,8 @@ fn set_clock_ts(svm: &mut anchor_v2_testing::litesvm::LiteSVM, unix_timestamp: i
         .parse::<Address>()
         .unwrap();
     let mut acct = svm.get_account(&clock_id).expect("Clock sysvar");
+    let slot = ((unix_timestamp.saturating_sub(1_700_000_000).max(0) as u64) * 5) / 2 + 1;
+    acct.data[0..8].copy_from_slice(&slot.to_le_bytes());
     acct.data[32..40].copy_from_slice(&unix_timestamp.to_le_bytes());
     svm.set_account(clock_id, acct).unwrap();
 }

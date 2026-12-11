@@ -92,7 +92,8 @@ const marketDecoder = getStructDecoder([
   ["dexPriceE6", u64],
   ["dexImpactBps", u64],
   ["oracleUpdatedTs", i64],
-  ["maxStalenessSecs", i64],
+  ["oracleUpdatedSlot", u64],
+  ["maxStalenessSlots", u64],
   ["priceUpdateCount", u64],
   ["ewmaVarE12", u64],
 

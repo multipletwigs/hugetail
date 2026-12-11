@@ -232,6 +232,7 @@ export class MarketKeeper {
       m.maxShortDebtUsd = toFixed6(feed.dynamicCaps.maxShortDebtUsd)
       m.maxSingleDepositUsd = toFixed6(feed.dynamicCaps.maxSingleDepositUsd)
       m.oracleUpdatedTs = nowSec
+      m.oracleUpdatedSlot = BigInt(Math.floor(Date.now() / 400))
       m.priceUpdateCount += 1n
     }
 
@@ -396,8 +397,9 @@ export class MarketKeeper {
           ? { shares: supplyAfter - supplyBefore, usd: amount, summary: "", txSignature }
           : { shares: amount, usd: (amount * navBefore) / PRICE_SCALE, summary: "", txSignature }
     } else {
-      // Mirrors the program: user actions reject a price older than `maxStalenessSecs`.
-      if (nowSec - m.oracleUpdatedTs > m.maxStalenessSecs) {
+      // Mirrors the program: user actions reject a price older than `maxStalenessSlots` (~150 slots ≈ 60s).
+      const nowSlot = BigInt(Math.floor(Date.now() / 400))
+      if (nowSlot - m.oracleUpdatedSlot > m.maxStalenessSlots) {
         throw new Error("Oracle price is stale")
       }
       if (side === "buy") {
@@ -471,6 +473,7 @@ export class MarketKeeper {
         dexQuoteLive: this.lastFeed.dexQuoteLive,
         source: this.lastFeed.source,
         updatedTs: Number(m.oracleUpdatedTs),
+        updatedSlot: Number(m.oracleUpdatedSlot),
         shockPct: this.shockPct,
         annVolPct: Number(estimatedAnnVolBps(m.ewmaVarE12)) / 100
       },

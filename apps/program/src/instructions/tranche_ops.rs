@@ -4,9 +4,10 @@ use crate::{
     constants::{BPS_SCALE, MAX_REDEEM_SLIP_FEE_BPS, PRICE_SCALE},
     error::ErrorCode,
     math::{
-        long_junior_nav_e6, long_tvl_usd, mezz_nav_e6, remaining_short_borrow_capacity, rwa_to_usd,
-        short_cr_bps, short_junior_equity_usd, short_junior_nav_e6, short_vault_usd,
-        target_short_leverage_bps, usd_to_rwa, usdy_shares_for_usdc_in, usdy_shares_for_usdc_out,
+        long_effective_cr_bps, long_junior_nav_e6, long_tvl_usd, mezz_nav_e6,
+        remaining_short_borrow_capacity, rwa_to_usd, senior_nav_e6, short_cr_bps,
+        short_junior_equity_usd, short_junior_nav_e6, short_vault_usd, target_short_leverage_bps,
+        usd_to_rwa, usdy_shares_for_usdc_in, usdy_shares_for_usdc_out,
     },
     state::Market,
 };
@@ -44,13 +45,11 @@ desk_action!(close_short, apply_close_short);
 desk_action!(deposit_mezz, apply_deposit_mezz);
 desk_action!(withdraw_mezz, apply_withdraw_mezz);
 
-/// Every user action prices against `oracle_price_e6`, so it is rejected once the keeper's last
-/// publish is older than `max_staleness_secs`.
-fn require_fresh_oracle(market: &Market) -> Result<()> {
-    let age_secs = Clock::get()?
-        .unix_timestamp
-        .saturating_sub(market.oracle_updated_ts);
-    require!(age_secs <= market.max_staleness_secs, ErrorCode::StaleOracle);
+/// Every trade and rebalance prices against `oracle_price_e6`, so it is rejected once the
+/// keeper's last publish is more than `max_staleness_slots` Solana slots old (~150 slots ≈ 60s).
+pub(crate) fn require_fresh_oracle(market: &Market) -> Result<()> {
+    let age_slots = Clock::get()?.slot.saturating_sub(market.oracle_updated_slot);
+    require!(age_slots <= market.max_staleness_slots, ErrorCode::StaleOracle);
     Ok(())
 }
 
@@ -98,7 +97,9 @@ pub fn apply_redeem_senior(market: &mut Market, senior_shares: u64) -> Result<u6
         ErrorCode::InsufficientLiquidity
     );
 
-    let mut remaining = rwa_to_usd(senior_shares, market.senior_index_e6)?;
+    // Pro-rata Senior NAV: `min(senior_index_e6, long_tvl / senior_supply)` prevents first-mover bank-run dilution
+    let nav = senior_nav_e6(market)?;
+    let mut remaining = rwa_to_usd(senior_shares, nav)?;
     let mut payout_usd = remaining;
 
     let from_buffer = remaining.min(market.long_usdc_buffer);
@@ -218,13 +219,31 @@ pub fn apply_redeem_long(market: &mut Market, shares: u64) -> Result<u64> {
     )
     .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
     let rwa_out = usd_to_rwa(usd_value, market.oracle_price_e6)?;
+    let from_spot = rwa_out.min(market.long_rwa_spot);
+    let rwa_rem = rwa_out - from_spot;
+    let buf_needed_usd = if rwa_rem > 0 {
+        rwa_to_usd(rwa_rem, market.oracle_price_e6)?
+    } else {
+        0
+    };
     require!(
-        rwa_out <= market.long_rwa_spot,
+        buf_needed_usd <= market.long_usdc_buffer,
         ErrorCode::InsufficientLiquidity
     );
 
-    market.long_rwa_spot -= rwa_out;
+    market.long_rwa_spot -= from_spot;
+    market.long_usdc_buffer -= buf_needed_usd;
     market.long_junior_supply -= shares;
+
+    // Gate Long Junior withdrawals at `lower_cr_bps` (135%) whenever Seniors are present so panicking
+    // Long Juniors cannot drain the safety cushion out from under `htUSD` Seniors mid-crash!
+    if market.senior_supply > 0 {
+        let post_cr = long_effective_cr_bps(market)?;
+        require!(
+            post_cr >= market.lower_cr_bps,
+            ErrorCode::InsufficientCollateral
+        );
+    }
 
     Ok(rwa_out)
 }

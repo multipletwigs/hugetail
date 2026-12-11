@@ -19,6 +19,9 @@ fn set_clock_ts(svm: &mut anchor_v2_testing::litesvm::LiteSVM, unix_timestamp: i
         .parse::<Address>()
         .unwrap();
     let mut acct = svm.get_account(&clock_id).expect("Clock sysvar");
+    // Advance Solana slot at 2.5 slots/sec (~400ms/slot) alongside unix_timestamp.
+    let slot = ((unix_timestamp.saturating_sub(1_700_000_000).max(0) as u64) * 5) / 2 + 1;
+    acct.data[0..8].copy_from_slice(&slot.to_le_bytes());
     acct.data[32..40].copy_from_slice(&unix_timestamp.to_le_bytes());
     svm.set_account(clock_id, acct).unwrap();
 }
@@ -258,7 +261,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     );
     assert!(
         send_ix!(svm, payer, &[&payer], stale_mezz_ix).is_err(),
-        "user action must reject a price older than max_staleness_secs"
+        "user action must reject a price older than max_staleness_slots"
     );
 
     let fresh_ix = Instruction::new_with_bytes(
@@ -356,4 +359,22 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     let m_final = decode_market(&svm.get_account(&market_pda).unwrap().data);
     assert_eq!(m_final.senior_supply, m_carry.senior_supply - 1_000 * PRICE_SCALE);
     assert_eq!(m_final.long_rwa_lent, m_final.short_rwa_debt);
+
+    // 8. Long Junior withdrawal CR floor: redeeming 95% of xRWA-L would breach 135% CR and MUST revert!
+    let bad_redeem_long = Instruction::new_with_bytes(
+        program_id,
+        &hugetail::instruction::RedeemLong {
+            shares: (m_final.long_junior_supply * 95) / 100,
+        }
+        .data(),
+        hugetail::accounts::MarketUserAction {
+            user: payer.pubkey(),
+            market: market_pda,
+        }
+        .to_account_metas(None),
+    );
+    assert!(
+        send_ix!(svm, payer, &[&payer], bad_redeem_long).is_err(),
+        "redeem_long must reject withdrawals that push Long CR below 135%"
+    );
 }

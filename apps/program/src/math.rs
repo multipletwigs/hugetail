@@ -3,8 +3,8 @@ use anchor_lang::prelude::*;
 use crate::{
     constants::{
         BPS_SCALE, DEX_STRESS_IMPACT_BPS, MAX_ACCRUAL_ELAPSED_SECS, MAX_ADAPTIVE_SHORT_LEV_BPS,
-        MIN_ADAPTIVE_SHORT_LEV_BPS, PRICE_SCALE, SECONDS_PER_DAY, SECONDS_PER_YEAR, VAR_SCALE,
-        VOL_TARGET_NUMERATOR,
+        MIN_ADAPTIVE_SHORT_LEV_BPS, PRICE_SCALE, SECONDS_PER_DAY, SECONDS_PER_YEAR,
+        SHORT_LOWER_LEV_MULT_PCT, SHORT_UPPER_LEV_MULT_PCT, VAR_SCALE, VOL_TARGET_NUMERATOR,
     },
     error::ErrorCode,
     state::Market,
@@ -131,6 +131,24 @@ pub fn senior_liability_usd(market: &Market) -> Result<u64> {
     rwa_to_usd(market.senior_supply, market.senior_index_e6)
 }
 
+/// Effective Senior NAV per share: `min(senior_index_e6, long_tvl_usd / senior_supply)`.
+/// Enforces pro-rata loss sharing if a catastrophic gap ever leaves `long_tvl < senior_liability`
+/// so early redeemers cannot exit at par and dump 100% of the shortfall onto the last holder.
+pub fn senior_nav_e6(market: &Market) -> Result<u64> {
+    if market.senior_supply == 0 {
+        return Ok(market.senior_index_e6.max(PRICE_SCALE));
+    }
+    let tvl = long_tvl_usd(market)?;
+    let tvl_per_share = u64::try_from(
+        (tvl as u128)
+            .checked_mul(PRICE_SCALE as u128)
+            .ok_or(ErrorCode::MathOverflow)?
+            / (market.senior_supply as u128),
+    )
+    .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+    Ok(market.senior_index_e6.min(tvl_per_share))
+}
+
 /// Total Mezzanine `mUSDC` priority claim in USD (grows at 10% APR via `mezz_index_e6`).
 pub fn mezz_liability_usd(market: &Market) -> Result<u64> {
     rwa_to_usd(market.short_mezz_supply, market.mezz_index_e6)
@@ -156,23 +174,32 @@ pub fn effective_internal_settle_fee_bps(market: &Market) -> u64 {
     market.internal_settle_fee_bps.max(market.dex_impact_bps).min(500)
 }
 
+/// Elapsed-time-weighted EWMA daily variance update:
+/// - Skips decay on sub-minute repeated ticks with unchanged price (prevents 3s ticks from collapsing vol to 8% floor).
+/// - Scales decay weight `alpha` linearly by `elapsed_secs / SECONDS_PER_DAY` (capped at 8% per day).
 pub fn update_ewma_var(
     prev_var_e12: u64,
     prev_price_e6: u64,
     new_price_e6: u64,
     elapsed_secs: i64,
 ) -> u64 {
-    if prev_price_e6 == 0 || new_price_e6 == 0 {
+    if prev_price_e6 == 0 || new_price_e6 == 0 || elapsed_secs <= 0 {
         return prev_var_e12;
     }
     let diff = prev_price_e6.abs_diff(new_price_e6) as u128;
+    if diff == 0 && elapsed_secs < 60 {
+        return prev_var_e12;
+    }
+
     let rel_e6 = (diff * (PRICE_SCALE as u128)) / (prev_price_e6 as u128);
     let r2_e12 = (rel_e6 * rel_e6).min(VAR_SCALE / 4);
 
     let dt = (elapsed_secs.max(3_600) as u128).min(SECONDS_PER_DAY * 7);
     let daily_r2 = ((r2_e12 * SECONDS_PER_DAY) / dt).min(VAR_SCALE / 2);
 
-    let updated = ((prev_var_e12 as u128) * 92 + daily_r2 * 8) / 100;
+    // Weight alpha in bps (10_000 = 100%): 800 bps (8%) per full day, scaled proportionally by elapsed time.
+    let alpha_bps = (((elapsed_secs as u128) * 800) / SECONDS_PER_DAY).clamp(1, 800);
+    let updated = ((prev_var_e12 as u128) * (10_000 - alpha_bps) + daily_r2 * alpha_bps) / 10_000;
     let min_var: u128 = 25_000_000;
     let max_var: u128 = 9_000_000_000;
     updated.clamp(min_var, max_var) as u64
@@ -521,8 +548,8 @@ pub fn compute_short_rebalance(market: &Market, prefer_internal: bool) -> Result
     // Uses DEX cover FIRST whenever DEX impact is below DEX_STRESS_IMPACT_BPS (200 bps) & depth exists,
     // reserving Internal Settlement strictly for DEX stress / liquidity cliffs!
     let target_l = target_short_leverage_bps(market.ewma_var_e12);
-    let upper_l = ((target_l as u128) * 125 / 100) as u64;
-    let lower_l = ((target_l as u128) * 72 / 100) as u64;
+    let upper_l = ((target_l as u128) * SHORT_UPPER_LEV_MULT_PCT / 100) as u64;
+    let lower_l = ((target_l as u128) * SHORT_LOWER_LEV_MULT_PCT / 100) as u64;
 
     if jr_lev > upper_l {
         let target_debt_usd = u64::try_from(
@@ -583,6 +610,7 @@ pub fn compute_short_rebalance(market: &Market, prefer_internal: bool) -> Result
 pub struct AccrualBreakdown {
     pub short_carry_shares: u64,
     pub short_carry_usd: u64,
+    pub long_buffer_gain_usd: u64,
     pub long_leverage_fee_usd: u64,
     pub new_senior_index_e6: u64,
     pub new_mezz_index_e6: u64,
@@ -594,12 +622,14 @@ pub struct AccrualBreakdown {
 ///        - `carry_rate_bps` (50%) -> Senior `htUSD` (transferred in USDY shares net of swap slippage, capped at surplus/2)
 ///        - `mezz_yield_bps` (35%) -> Mezzanine `mUSDC` (`mezz_index_e6`, bounded by actual Short equity)
 ///        - Remainder (15%) -> Short Junior (stays positive at ANY positive T-bill rate!)
-///   3. Long Junior pays `long_leverage_fee_bps` (6% APR) to Senior `htUSD` via `senior_index_e6`.
+///   3. Long Pool buffer `B` earns real T-bill appreciation (`usdy_price_e6` growth), and Long Junior pays
+///      `long_leverage_fee_bps` (6% APR) ONLY on the net stock-financed Senior claim `(S - B)`.
 pub fn compute_yield_accruals(market: &Market, now_ts: i64) -> Result<AccrualBreakdown> {
     if now_ts <= market.last_carry_ts && market.usdy_price_e6 <= market.last_accrued_usdy_price_e6 {
         return Ok(AccrualBreakdown {
             short_carry_shares: 0,
             short_carry_usd: 0,
+            long_buffer_gain_usd: 0,
             long_leverage_fee_usd: 0,
             new_senior_index_e6: market.senior_index_e6,
             new_mezz_index_e6: market.mezz_index_e6,
@@ -607,6 +637,22 @@ pub fn compute_yield_accruals(market: &Market, now_ts: i64) -> Result<AccrualBre
     }
     let elapsed = if now_ts > market.last_carry_ts {
         ((now_ts - market.last_carry_ts) as u128).min(MAX_ACCRUAL_ELAPSED_SECS)
+    } else {
+        0
+    };
+
+    // Realized T-bill appreciation in Long Pool buffer `B` (parked in T-bills instead of idle 0% cash)
+    let long_buffer_gain_usd = if market.usdy_price_e6 > market.last_accrued_usdy_price_e6
+        && market.last_accrued_usdy_price_e6 > 0
+        && market.long_usdc_buffer > 0
+    {
+        u64::try_from(
+            (market.long_usdc_buffer as u128)
+                .checked_mul((market.usdy_price_e6 - market.last_accrued_usdy_price_e6) as u128)
+                .ok_or(ErrorCode::MathOverflow)?
+                / (market.last_accrued_usdy_price_e6 as u128),
+        )
+        .map_err(|_| Error::from(ErrorCode::MathOverflow))?
     } else {
         0
     };
@@ -649,13 +695,20 @@ pub fn compute_yield_accruals(market: &Market, now_ts: i64) -> Result<AccrualBre
         }
     }
 
-    // 2. Long Junior leverage fee (6% APR on Senior liability -> accrues to Senior `htUSD` index!)
+    // 2. Long Junior leverage fee (6% APR ONLY on net stock-financed Senior claim `S - B`, never on idle cash!)
     let sr_liab = senior_liability_usd(market)?;
-    let long_tvl = long_tvl_usd(market)?;
+    let post_long_buf = market
+        .long_usdc_buffer
+        .checked_add(long_buffer_gain_usd)
+        .ok_or(ErrorCode::MathOverflow)?;
+    let net_sr_liab = sr_liab.saturating_sub(post_long_buf);
+    let long_tvl = long_tvl_usd(market)?
+        .checked_add(long_buffer_gain_usd)
+        .ok_or(ErrorCode::MathOverflow)?;
     let long_jr_eq = long_tvl.saturating_sub(sr_liab);
-    let raw_long_fee = if elapsed > 0 && sr_liab > 0 && market.long_leverage_fee_bps > 0 {
+    let raw_long_fee = if elapsed > 0 && net_sr_liab > 0 && market.long_leverage_fee_bps > 0 {
         u64::try_from(
-            (sr_liab as u128)
+            (net_sr_liab as u128)
                 .checked_mul(market.long_leverage_fee_bps as u128)
                 .ok_or(ErrorCode::MathOverflow)?
                 .checked_mul(elapsed)
@@ -731,6 +784,7 @@ pub fn compute_yield_accruals(market: &Market, now_ts: i64) -> Result<AccrualBre
     Ok(AccrualBreakdown {
         short_carry_shares,
         short_carry_usd,
+        long_buffer_gain_usd,
         long_leverage_fee_usd,
         new_senior_index_e6,
         new_mezz_index_e6,
@@ -756,7 +810,8 @@ mod tests {
             dex_price_e6: 348_650_000,
             dex_impact_bps: 127, // live Jupiter $50k impact = 1.27%
             oracle_updated_ts: 1_700_000_000,
-            max_staleness_secs: DEFAULT_MAX_STALENESS_SECS,
+            oracle_updated_slot: 100,
+            max_staleness_slots: DEFAULT_MAX_STALENESS_SLOTS,
             price_update_count: 1,
             ewma_var_e12: 289_000_000, // ~27% realized vol -> L* = 1.92x (~2x)
             target_cr_bps: DEFAULT_TARGET_CR_BPS,
@@ -865,5 +920,41 @@ mod tests {
             matches!(act3, ShortRebalanceAction::BuyRwaToCover { .. }),
             "Dead DEX quote must disable Stage-1 internal settle and fall back to DEX"
         );
+    }
+
+    #[test]
+    fn test_fix1_net_claim_fee_and_yielding_long_buffer() {
+        let mut m = sample_v2_market();
+        // Put half of Senior claim into the Long buffer and appreciate USDY by +4.5%
+        m.long_usdc_buffer = 11_616_666_666;
+        m.usdy_price_e6 = 1_201_750;
+        let acc = compute_yield_accruals(&m, 1_700_000_000 + 7 * 86_400).unwrap();
+        // Buffer earns real ~4.5% USDY appreciation (~$522.75)
+        assert!(acc.long_buffer_gain_usd > 500 * PRICE_SCALE);
+        // Leverage fee is charged ONLY on net claim (S - B), ~half of full S fee!
+        let mut m_no_buf = sample_v2_market();
+        m_no_buf.long_usdc_buffer = 0;
+        let acc_no_buf = compute_yield_accruals(&m_no_buf, 1_700_000_000 + 7 * 86_400).unwrap();
+        assert!(acc.long_leverage_fee_usd < acc_no_buf.long_leverage_fee_usd * 55 / 100);
+    }
+
+    #[test]
+    fn test_fix2_ewma_does_not_collapse_on_repeated_3s_ticks() {
+        let start_var = 289_000_000u64; // ~27% realized vol
+        let mut v = start_var;
+        for _ in 0..100 {
+            v = update_ewma_var(v, 348_500_000, 348_500_000, 3);
+        }
+        assert_eq!(v, start_var, "Repeated 3s unchanged ticks must NOT decay EWMA to its floor!");
+    }
+
+    #[test]
+    fn test_fix3_pro_rata_senior_haircut_in_insolvency() {
+        let mut m = sample_v2_market();
+        // Catastrophic -45% instant crash -> Long TVL drops below Senior liability!
+        m.oracle_price_e6 = 191_675_000;
+        let nav = senior_nav_e6(&m).unwrap();
+        assert!(nav < m.senior_index_e6, "Senior NAV must take pro-rata haircut when TVL < S");
+        assert!(nav > 800_000 && nav < 860_000, "unexpected pro-rata senior NAV: {nav}");
     }
 }

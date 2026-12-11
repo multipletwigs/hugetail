@@ -5,6 +5,8 @@ export const SECONDS_PER_YEAR = 31_536_000n
 export const SECONDS_PER_DAY = 86_400n
 export const MAX_ACCRUAL_ELAPSED_SECS = 7n * 86_400n
 export const DEX_STRESS_IMPACT_BPS = 200n
+export const SHORT_LOWER_LEV_MULT_PCT = 65n
+export const SHORT_UPPER_LEV_MULT_PCT = 135n
 export const MAX_SINGLE_DEPOSIT_USD = 10_000n * PRICE_SCALE
 export const MAX_LONG_POOL_TVL_USD = 100_000n * PRICE_SCALE
 export const MAX_SHORT_DEBT_USD = 35_000n * PRICE_SCALE
@@ -16,7 +18,8 @@ export interface MarketState {
   dexPriceE6: bigint
   dexImpactBps: bigint
   oracleUpdatedTs: bigint
-  maxStalenessSecs: bigint
+  oracleUpdatedSlot: bigint
+  maxStalenessSlots: bigint
   priceUpdateCount: bigint
   ewmaVarE12: bigint
 
@@ -150,6 +153,13 @@ export function seniorLiabilityUsd(m: MarketState): bigint {
   return rwaToUsd(m.seniorSupply, m.seniorIndexE6)
 }
 
+export function seniorNavE6(m: MarketState): bigint {
+  if (m.seniorSupply === 0n) return m.seniorIndexE6 > PRICE_SCALE ? m.seniorIndexE6 : PRICE_SCALE
+  const tvl = longTvlUsd(m)
+  const tvlPerShare = (tvl * PRICE_SCALE) / m.seniorSupply
+  return minBigInt(m.seniorIndexE6, tvlPerShare)
+}
+
 export function mezzLiabilityUsd(m: MarketState): bigint {
   return rwaToUsd(m.shortMezzSupply, m.mezzIndexE6)
 }
@@ -170,13 +180,16 @@ export function updateEwmaVar(
   newPriceE6: bigint,
   elapsedSecs: bigint
 ): bigint {
-  if (prevPriceE6 <= 0n || newPriceE6 <= 0n) return prevVarE12
+  if (prevPriceE6 <= 0n || newPriceE6 <= 0n || elapsedSecs <= 0n) return prevVarE12
   const diff = prevPriceE6 > newPriceE6 ? prevPriceE6 - newPriceE6 : newPriceE6 - prevPriceE6
+  if (diff === 0n && elapsedSecs < 60n) return prevVarE12
   const relE6 = (diff * PRICE_SCALE) / prevPriceE6
   const r2E12 = minBigInt(relE6 * relE6, VAR_SCALE / 4n)
   const dt = minBigInt(elapsedSecs > 3600n ? elapsedSecs : 3600n, SECONDS_PER_DAY * 7n)
   const dailyR2 = minBigInt((r2E12 * SECONDS_PER_DAY) / dt, VAR_SCALE / 2n)
-  const updated = (prevVarE12 * 92n + dailyR2 * 8n) / 100n
+  const rawAlpha = (elapsedSecs * 800n) / SECONDS_PER_DAY
+  const alphaBps = rawAlpha < 1n ? 1n : rawAlpha > 800n ? 800n : rawAlpha
+  const updated = (prevVarE12 * (10_000n - alphaBps) + dailyR2 * alphaBps) / 10_000n
   if (updated < 25_000_000n) return 25_000_000n
   if (updated > 9_000_000_000n) return 9_000_000_000n
   return updated
@@ -239,7 +252,8 @@ export function createInitialMarketFromLiveData(args: {
     dexPriceE6: args.dexQuoteLive ? args.dexPriceE6 : 0n,
     dexImpactBps: args.dexImpactBps,
     oracleUpdatedTs: args.nowSec,
-    maxStalenessSecs: 60n,
+    oracleUpdatedSlot: (args.nowSec * 5n) / 2n,
+    maxStalenessSlots: 150n,
     priceUpdateCount: 1n,
     ewmaVarE12: args.ewmaVarE12,
 
@@ -471,8 +485,8 @@ export function computeShortRebalance(m: MarketState, preferInternal = false): S
   }
 
   const targetL = targetShortLeverageBps(m.ewmaVarE12)
-  const upperL = (targetL * 125n) / 100n
-  const lowerL = (targetL * 72n) / 100n
+  const upperL = (targetL * SHORT_UPPER_LEV_MULT_PCT) / 100n
+  const lowerL = (targetL * SHORT_LOWER_LEV_MULT_PCT) / 100n
 
   if (jrLev > upperL) {
     const targetDebt = (targetL * jrEq) / BPS_SCALE
@@ -561,6 +575,14 @@ export function applyAccrueCarry(
   const elapsed =
     nowSec > m.lastCarryTs ? minBigInt(nowSec - m.lastCarryTs, MAX_ACCRUAL_ELAPSED_SECS) : 0n
 
+  const longBufferGainUsd =
+    m.usdyPriceE6 > m.lastAccruedUsdyPriceE6 && m.lastAccruedUsdyPriceE6 > 0n && m.longUsdcBuffer > 0n
+      ? (m.longUsdcBuffer * (m.usdyPriceE6 - m.lastAccruedUsdyPriceE6)) / m.lastAccruedUsdyPriceE6
+      : 0n
+  if (longBufferGainUsd > 0n) {
+    m.longUsdcBuffer += longBufferGainUsd
+  }
+
   const usdyGainUsd =
     m.usdyPriceE6 > m.lastAccruedUsdyPriceE6 && m.shortUsdyShares > 0n
       ? rwaToUsd(m.shortUsdyShares, m.usdyPriceE6 - m.lastAccruedUsdyPriceE6)
@@ -586,11 +608,13 @@ export function applyAccrueCarry(
     }
   }
 
+  // Charge 6% Long leverage fee ONLY on net stock-financed Senior claim (S - B), never on idle buffer cash!
   const srLiab = seniorLiabilityUsd(m)
+  const netSrLiab = srLiab > m.longUsdcBuffer ? srLiab - m.longUsdcBuffer : 0n
   const longJrEq = longTvlUsd(m) > srLiab ? longTvlUsd(m) - srLiab : 0n
   const rawLongFee =
-    elapsed > 0n && srLiab > 0n && m.longLeverageFeeBps > 0n
-      ? (srLiab * m.longLeverageFeeBps * elapsed) / BPS_SCALE / SECONDS_PER_YEAR
+    elapsed > 0n && netSrLiab > 0n && m.longLeverageFeeBps > 0n
+      ? (netSrLiab * m.longLeverageFeeBps * elapsed) / BPS_SCALE / SECONDS_PER_YEAR
       : 0n
   const longFeeUsd = minBigInt(rawLongFee, longJrEq / 10n)
 
@@ -642,7 +666,8 @@ export function applyRedeemSenior(
   seniorShares: bigint
 ): { recalledRwa: bigint; payoutUsd: bigint } {
   if (seniorShares <= 0n || seniorShares > m.seniorSupply) throw new Error("Invalid senior amount")
-  let remaining = rwaToUsd(seniorShares, m.seniorIndexE6)
+  const nav = seniorNavE6(m)
+  let remaining = rwaToUsd(seniorShares, nav)
   const fromBuffer = minBigInt(remaining, m.longUsdcBuffer)
   m.longUsdcBuffer -= fromBuffer
   remaining -= fromBuffer
@@ -705,9 +730,23 @@ export function applyRedeemLong(m: MarketState, shares: bigint): bigint {
   const nav = longJuniorNavE6(m)
   const usd = (shares * nav) / PRICE_SCALE
   const rwaOut = usdToRwa(usd, m.oraclePriceE6)
-  if (rwaOut > m.longRwaSpot) throw new Error("Insufficient spot RWA liquidity")
-  m.longRwaSpot -= rwaOut
+  const fromSpot = minBigInt(rwaOut, m.longRwaSpot)
+  const rwaRem = rwaOut - fromSpot
+  const bufNeeded = rwaRem > 0n ? rwaToUsd(rwaRem, m.oraclePriceE6) : 0n
+  if (bufNeeded > m.longUsdcBuffer) throw new Error("Insufficient spot RWA or buffer liquidity")
+
+  m.longRwaSpot -= fromSpot
+  m.longUsdcBuffer -= bufNeeded
   m.longJuniorSupply -= shares
+  if (m.seniorSupply > 0n) {
+    const postCr = longEffectiveCrBps(m)
+    if (postCr !== null && postCr < m.lowerCrBps) {
+      m.longRwaSpot += fromSpot
+      m.longUsdcBuffer += bufNeeded
+      m.longJuniorSupply += shares
+      throw new Error("Cannot redeem Long Junior below 135% Long Pool CR safety floor")
+    }
+  }
   return rwaOut
 }
 

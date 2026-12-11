@@ -2,6 +2,7 @@ use anchor_lang::prelude::*;
 
 use crate::{
     error::ErrorCode,
+    instructions::tranche_ops::require_fresh_oracle,
     math::{
         compute_long_rebalance, compute_short_rebalance, compute_yield_accruals,
         LongRebalanceAction, ShortRebalanceAction,
@@ -19,6 +20,7 @@ pub struct RebalanceMarket {
 pub fn rebalance_long(ctx: &mut Context<RebalanceMarket>) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
 
     match compute_long_rebalance(market)? {
         LongRebalanceAction::None => return Err(ErrorCode::RebalanceNotNeeded.into()),
@@ -66,6 +68,7 @@ pub fn rebalance_long(ctx: &mut Context<RebalanceMarket>) -> Result<()> {
 pub fn rebalance_short(ctx: &mut Context<RebalanceMarket>, prefer_internal: bool) -> Result<()> {
     let market = &mut ctx.accounts.market;
     require!(market.paused == 0, ErrorCode::MarketPaused);
+    require_fresh_oracle(market)?;
 
     match compute_short_rebalance(market, prefer_internal)? {
         ShortRebalanceAction::None => return Err(ErrorCode::RebalanceNotNeeded.into()),
@@ -156,6 +159,12 @@ pub fn accrue_carry(ctx: &mut Context<RebalanceMarket>) -> Result<()> {
 
     let now_ts = Clock::get()?.unix_timestamp;
     let acc = compute_yield_accruals(market, now_ts)?;
+    if acc.long_buffer_gain_usd > 0 {
+        market.long_usdc_buffer = market
+            .long_usdc_buffer
+            .checked_add(acc.long_buffer_gain_usd)
+            .ok_or(ErrorCode::MathOverflow)?;
+    }
     if acc.short_carry_shares > 0 && acc.short_carry_usd > 0 {
         market.short_usdy_shares -= acc.short_carry_shares;
         market.long_usdc_buffer = market

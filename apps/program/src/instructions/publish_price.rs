@@ -35,8 +35,12 @@ pub fn handle_publish_price(
         require!(dex_price_e6 > 0, ErrorCode::InvalidPrice);
     }
 
-    let clock_ts = Clock::get()?.unix_timestamp;
-    let effective_ts = if clock_ts > 0 { clock_ts } else { timestamp };
+    let clock = Clock::get()?;
+    let effective_ts = if clock.unix_timestamp > 0 {
+        clock.unix_timestamp
+    } else {
+        timestamp
+    };
 
     let elapsed = effective_ts.saturating_sub(market.oracle_updated_ts);
     market.ewma_var_e12 = update_ewma_var(
@@ -52,6 +56,7 @@ pub fn handle_publish_price(
     market.dex_quote_live = if dex_quote_live { 1 } else { 0 };
     market.usdy_swap_slip_bps = usdy_swap_slip_bps;
     market.oracle_updated_ts = effective_ts;
+    market.oracle_updated_slot = clock.slot;
     market.price_update_count = market
         .price_update_count
         .checked_add(1)

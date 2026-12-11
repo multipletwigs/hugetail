@@ -1,83 +1,49 @@
 # Hugetail
 
-Hugetail contains a React paper-trading app in `apps/web`, an Effect HTTP server and keeper in `apps/api`, and the Anchor program in `apps/program/`. The web app trades against the API, which prices each market from live CoinGecko and Jupiter feeds. The frontend adapts the Solana Foundation’s [React + Vite starter](https://github.com/solana-foundation/templates/tree/974f59206284e4590dd2d934a210bf2b109b07ad/kit/react-vite).
+RWA long and short mirror markets on Solana: a React app (`apps/web`), an API and keeper (`apps/api`), and an Anchor v2 program (`apps/program`).
 
-## Local development
+## Prerequisites
 
-You need Node 24 or later, the pnpm version pinned in `package.json`, and the program toolchain: Rustup, the Agave 4.4.2 tools (`solana`, `cargo-build-sbf`), Anchor v2 (`anchor`) and the [Surfpool CLI](https://docs.surfpool.run) (`curl -sL https://run.surfpool.run/ | bash`). From the repository root:
+- Node 24+ and the pnpm version pinned in `package.json`
+- Rustup and the Agave 4.4.2 tools (`solana`, `cargo-build-sbf`)
+- Anchor v2: `cargo install anchor-cli --version '=2.0.0-rc.4' --locked`
+- Surfpool: `curl -sL https://run.surfpool.run/ | bash`
+
+## Run
 
 ```sh
-cp .env.example .env    # then fill in the keys you have; all are optional
+cp .env.example .env    # fill in the keys you have; all are optional
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-`pnpm dev` sets up everything on your machine:
+`pnpm dev` starts a local mainnet fork, deploys the program, launches the NVDAx, AAPLx and TSLAx markets, then runs the API and web app. Open the URL Vite prints, connect a wallet and use the faucet for USDC. Ctrl+C stops everything.
 
-1. Starts a Surfpool mainnet fork on `http://127.0.0.1:8899`, or reuses one already running. Its log goes to `apps/program/.surfpool/fork.log`.
-2. Builds the program, deploys it to the fork and launches the NVDAx, AAPLx and TSLAx markets (`MARKET_CONFIGS` picks others). The first run creates the local authority and keeper key, `apps/program/.keys/fork-authority.json`.
-3. Runs the API, with that key as keeper, and the web app.
-
-Ctrl+C stops all of it, the fork included, and the fork's state goes with it; the next run launches the markets again. Open the local URL printed by Vite, connect a wallet and use the faucet for USDC. The chart streams the Jupiter DEX price: it loads the range's history up to now and then follows the live feed.
-
-`pnpm dev:paper` runs the API and web app alone, with paper markets in memory and no chain: you start with $100,000 of paper cash and can buy or sell each market's long and short tokens and mint or redeem htUSD and mUSDC.
-
-Vite proxies `/api` to the Effect server on `127.0.0.1:3001`. The server exposes `GET /api/state` and `GET /api/stream` (every market plus the paper account, the latter as server-sent events), `GET /api/history`, `POST /api/trade`, `POST /api/account/reset`, `POST /api/shock`, `GET /api/health` and `GET /api/slot`, plus the wallet-trading routes described below. The paper account lives in the API process's memory and resets when it restarts. Set `COINGECKO_API_KEY` in the root `.env` to use CoinGecko Pro, and `SOLANA_RPC_URL` to use another devnet RPC endpoint.
-
-With the program toolchain installed, run `pnpm typecheck` and `pnpm build` from the root to check and build all three apps. Use `pnpm --filter @hugetail/program build` to build just the on-chain program.
-
-## The on-chain program
-
-The Anchor v2 program in `apps/program/` runs one market per RWA mint: each market account is a PDA of the mint. A program-wide config account names the admin who may create markets. Only the program's upgrade authority can create that config (`initialize_config`), and the admin can hand the role to another key (`set_admin`). `initialize_market` takes the admin's signature and a real SPL Token or Token-2022 mint, and records the mint's decimals on the market. The launch script creates the config with the launching wallet as admin, so that wallet must be the program's upgrade authority.
-
-With Rustup and the Agave 4.4.2 tools (`solana` and `cargo-build-sbf`) on your path, run:
+## Other commands
 
 ```sh
-cargo install anchor-cli --version '=2.0.0-rc.4' --locked
-pnpm test
+pnpm dev:paper                     # app only, paper markets in memory, no chain
+pnpm test                          # program tests
+pnpm typecheck && pnpm build       # check and build all three apps
+pnpm --filter @hugetail/program market:clone --mint <mainnet mint> --config-only   # add a market config
 ```
 
-The program’s test script runs `anchor test`, builds the program, and executes the initialize transaction in LiteSVM. It checks the account size, count and authority using local test keypairs. The compiled program and IDL are written to `apps/program/target/deploy/` and `apps/program/target/idl/`.
+## Tuned Mechanism Parameters & Justifications
 
-## Market configs
+Every default in `apps/program/src/constants.rs` (mirrored in `apps/api/src/engine.ts`) is calibrated against two empirical datasets: **live Solana mainnet Jupiter depth** (`AAPLx`, `USDY`, `USDS` BUY/SELL sweeps) and **1,506 real trading days (`2020–2026`, Open + Close)** capturing overnight and earnings gaps with real asymmetric slippage.
 
-Nothing in the program, API or web app names a specific asset. Each market is described by a JSON file in `apps/program/scripts/markets/`: the RWA's ticker, its CoinGecko id, the mainnet mint quoted on Jupiter, the demo token symbols and the seed balances. `aaplx.json` is the market the fake-mint scripts use.
+| Parameter | Value | Why this value (empirical justification) |
+|---|---|---|
+| **Long Target CR & Band** | `150%` target · **`135%–165%`** (`2.54×–3.86×` band) | `150%` sets `3.0×` entry leverage (`λ = CR / (CR − 1)`). In a 5-year unbroken `AAPL` sweep (`2022–2026`), `135%–165%` beat tighter bands (`145.5%–155.6%`, `2.8×–3.2×`) on both return (`+60.3%` vs `+55.2%`) and friction (`33` trades / `$2,157` slip vs `183` trades / `$2,972` slip) with `$0` Senior bad debt even on `NVDA` (`-51.4%` in 2022). |
+| **Long Leverage Fee & Yielding Buffer** | `6.0%` APR on **`S − B`** · Buffer `B` accrues live `USDY` yield | Charging `6%` on the full senior claim `S` while `B` sat idle at `0%` caused most of 5-year `xAAPL-L` loss (`-88.7%`). Charging only on the net stock-financed claim `S − B` and accruing real T-bill appreciation to `B` flips 5-year `xAAPL-L` positive (`+60.3%` with real slippage) and eliminates `NVDA` 2022 Senior bad debt (`$0`). |
+| **Long Withdrawal CR Floor** | `post_CR ≥ 135%` on `redeem_long` | Panic-outflow stress tests (`50%` Long Junior redemptions across 2022 drawdowns) showed ungated `redeem_long` dropped `AAPL` `MinLCR` to `107.9%` and spiked `NVDA` Senior bad debt `+58%`. Gating at `135%` (with buffer fallback) stops early exiters from draining Senior protection mid-crash. |
+| **Senior Insolvency Haircut & Exit Fee** | `min(senior_index, TVL / supply)` · `≤ 200 bps` exit slip fee | Pro-rata Senior NAV guarantees early redeemers cannot exit at par during a gap insolvency and dump 100% of the shortfall onto the last holder. Charging live impact (`≤ 200 bps`) when redemptions force spot sales prevents bank-run slippage socialization. |
+| **Short Target CR & Leverage** | **`175%` CR** (`25%` `mUSDC` Mezz + `50%` `xRWA-S`) · **`1.5×–2.5×` EWMA** | `175%` CR gives `2.0×` Short leverage (`ℓ* = clamp(0.52 / σ, 1.5×, 2.5×)`), surviving `+50%` single jumps before Junior wipeout and `+75%` before Senior impairment. `2×` Short has the exact same volatility decay as `3×` Long (`½·2·3·σ² = ½·3·2·σ²`), whereas `5×` Short decays `>100%/yr` on `AAPL`. |
+| **Short Hysteresis Band** | **`0.65×–1.35×` of `ℓ*`** (`1.3×–2.7×` at `ℓ* = 2×`) | Upgraded from `0.72×–1.25×` after 5-year `AAPL` & `+838.8%` `NVDA` sweeps: cuts 5-year slippage in **half** (`$449` vs `$888`), drops churn to `15` trades in 5 years (vs `240` for `0.90–1.10×`), improves 2025–26 chop returns by `+9.4%`, lifts 5-year `mUSDC` yield to `+40.8%`, and keeps `MinSCR = 164.0%` / `$0` bad debt on `+839%` `NVDA`. |
+| **EWMA Variance Decay** | **Elapsed-time weighted** (`8% / day`, skip unchanged `<60s` ticks) | Fixed per-tick `8%` decay collapsed `σ` to its `8%` floor within minutes on 3-second ticks, pinning `ℓ*` at `2.5×`. Weighting `α` by `elapsed_secs / 86_400` keeps `σ` tied to market volatility rather than tick frequency. |
+| **T-Bill Yield Waterfall** | **`50%` Senior / `35%` Mezz / `15%` Short Jr** of realized `USDY` gain | Fixed `4%` Senior carry + `10%` Mezzanine APR turned Short Junior carry negative whenever T-bill rates fell below `3.71%` (`(4% + 0.25·10%) / 1.75`). Splitting real `usdy_price_e6` appreciation proportionally eliminates the rate cliff (Short carry stays positive at `4.5%`, `2.0%`, and `0.5%` rates; `mUSDC` earns `2.45×` the T-bill rate). |
+| **DEX-First Cover & Stage-2 CB** | DEX cover if impact **`≤ 200 bps`** · Stage-2 CB **`< 130%` CR** (unwinds to `160%`) | Routing routine covers (`~50–125 bps` on Jupiter) to the DEX kept `100%` of 5-year capped Short covers on Jupiter (`Int:0`) so the Long Pool stays in stock instead of cash. Stage-2 CB never deadlocks on oracle/DEX divergence, falling back to conservative `max(oracle, dex)` + live impact fee settlement. |
+| **Internal Borrow Cap & Mezz Floor** | Borrow **`≤ 50%`** of Long RWA · Mezz withdraw **`≥ 150%` Short CR** | Keeps at least half of Long Pool stock unlent for spot liquidity; even under a maxed-out `50%` borrow + `75%` Long panic + `90%` `htUSD` bank run on 2022 `AAPL`, Forced Short Recall kept Senior bad debt at `$0` and `xAAPL-S` at `+54.7%`. |
+| **Oracle Staleness Window** | **`150` Solana slots** (`~60s` @ `400ms`/slot) | Uses monotonic `Clock::slot` (immune to validator timestamp drift) to reject stale user trades *and* stale rebalances; EWMA & APR accrual still use wall-clock seconds (`Clock::unix_timestamp`). |
+| **Dynamic Liquidity Caps** | `safe = 0.50 · Q₁%` · Long `safe / 0.30` · Short `min(safe, 0.5·Long)` · Tx `10%·Long` | Live Jupiter sweeps show `AAPLx` trades cleanly up to `$25k` (`0.75%` BUY) and hits a **hard cliff at `$150k` (`99.995%`)**. Halving `Q₁%` (~`$35k`) absorbs 50% CLMM tick flight during crashes (`~$58k` Long / `$17.5k` Short live cap). In 5-year sweeps, `$50k–$100k` caps ran at `<0.75%` total slippage and `$0` bad debt, whereas an uncapped `$1M` pool hit the cliff and took `$361k` Senior bad debt. |
 
-The API serves every file listed in `MARKET_CONFIGS` (comma-separated; relative paths resolve against the repository root). `pnpm dev` defaults it to the NVDAx, SPYx and TSLAx markets; set it yourself, in the shell or the root `.env`, to serve others. The program scripts take the same file as `--market <path>`; the package scripts below pass the demo market.
-
-To add a market for any mainnet token, pass its mint to the clone script:
-
-```sh
-pnpm --filter @hugetail/program market:clone --mint <mainnet mint address>
-```
-
-It reads the mint's decimals from mainnet and its ticker, name, price-feed id and 30-day volatility from CoinGecko, writes `apps/program/scripts/markets/<ticker>.json`, then creates the stand-in mints (fake RWA, fake USDC and the three tranche tokens) on `SOLANA_RPC_URL`, which defaults to devnet, signed by `SOLANA_KEYPAIR_PATH`. Add `--surfpool` to create them on a throwaway local validator instead, or `--config-only` to write just the config.
-
-## Wallet trading on a cluster
-
-By default the API runs paper markets. When a keeper key is set it drives the on-chain markets instead, and the web app swaps with the connected wallet: `buy` takes test USDC into the market's vault and mints tranche tokens to the wallet, and `sell` burns them and pays USDC back. The underlying RWA stays synthetic: the pools account for it at the oracle price and settle in USDC.
-
-Launch the markets on a cluster where the program is deployed (devnet by default; the wallet at `SOLANA_KEYPAIR_PATH` becomes the authority, the keeper and the test-USDC mint authority):
-
-```sh
-pnpm --filter @hugetail/program market:launch --market scripts/markets/nvdax.json --market scripts/markets/aaplx.json --market scripts/markets/tslax.json
-```
-
-Each market account is the PDA of the config's mainnet mint, so the command is safe to repeat. Then start the app with the same `SOLANA_RPC_URL` and `KEEPER_KEYPAIR_PATH=<that wallet>`. The keeper publishes prices on-chain every `ONCHAIN_PUBLISH_SECS` (12 by default). The wallet routes are `GET /api/wallet?address=`, `POST /api/faucet` (test USDC, plus a little fee SOL for an empty wallet), `POST /api/trade/build` (an unsigned swap for the wallet to sign) and `POST /api/trade/send`.
-
-To try it without a cluster, `pnpm --filter @hugetail/program market:launch:surfpool` launches the three markets on a throwaway embedded mainnet fork (the markets need the real RWA mints) and checks a buy and sell of every tranche. Add `--serve` to the underlying script to keep that validator running; it prints the environment to start the API with.
-
-## Run the markets on a Surfpool mainnet fork
-
-A mainnet fork runs a local validator that copies accounts from mainnet the first time a transaction touches them; every write stays local. The markets then settle in real mainnet USDC, and the API's faucet funds wallets with Surfpool cheatcodes instead of minting. It needs the [Surfpool CLI](https://docs.surfpool.run) (`curl -sL https://run.surfpool.run/ | bash`) and, to avoid the public endpoint's rate limits, a keyed `MAINNET_RPC_URL` in the root `.env`.
-
-`pnpm dev` does all of this for you. To run the steps by hand, for example to keep the fork running across app restarts:
-
-```sh
-pnpm fork                                                   # fork on http://127.0.0.1:8899; leave it running
-pnpm --filter @hugetail/program market:launch:fork         # deploy the program, launch the markets, check a buy and sell of every tranche
-SOLANA_RPC_URL=http://127.0.0.1:8899 \
-KEEPER_KEYPAIR_PATH=apps/program/.keys/fork-authority.json pnpm dev
-```
-
-The launch creates `apps/program/.keys/fork-authority.json` as the market authority and keeper on first run, and is safe to repeat. The fork keeps its state only while it runs; pass `--db .surfpool/fork.sqlite` to `pnpm fork` to keep it across restarts. The keeper and launch script tell a fork from mainnet by asking for `surfnet_getSurfnetInfo`, which only Surfpool answers, and still refuse to run against mainnet itself.

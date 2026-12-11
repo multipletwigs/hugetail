@@ -5,7 +5,7 @@ use crate::{
     constants::{
         DEFAULT_CARRY_RATE_BPS, DEFAULT_CIRCUIT_BREAKER_CR_BPS, DEFAULT_INTERNAL_SETTLE_FEE_BPS,
         DEFAULT_LONG_LEVERAGE_FEE_BPS, DEFAULT_LOWER_CR_BPS, DEFAULT_MAX_ORACLE_DEV_BPS,
-        DEFAULT_MAX_STALENESS_SECS, DEFAULT_MEZZ_YIELD_BPS, DEFAULT_SHORT_BORROW_CAP_BPS,
+        DEFAULT_MAX_STALENESS_SLOTS, DEFAULT_MEZZ_YIELD_BPS, DEFAULT_SHORT_BORROW_CAP_BPS,
         DEFAULT_SHORT_LOWER_CR_BPS, DEFAULT_SHORT_TARGET_CR_BPS, DEFAULT_SHORT_UPPER_CR_BPS,
         DEFAULT_TARGET_CR_BPS, DEFAULT_UPPER_CR_BPS, DEFAULT_USDY_SWAP_SLIP_BPS, CONFIG_SEED,
         MARKET_SEED,
@@ -107,8 +107,12 @@ pub fn handle_initialize_market(
         .checked_sub(short_mezz_supply)
         .ok_or(ErrorCode::MathOverflow)?;
 
-    let clock_ts = Clock::get()?.unix_timestamp;
-    let init_ts = if clock_ts > 0 { clock_ts } else { args.initial_ts };
+    let clock = Clock::get()?;
+    let init_ts = if clock.unix_timestamp > 0 {
+        clock.unix_timestamp
+    } else {
+        args.initial_ts
+    };
 
     let market = &mut ctx.accounts.market;
     market.oracle_price_e6 = args.initial_price_e6;
@@ -117,7 +121,8 @@ pub fn handle_initialize_market(
     market.dex_price_e6 = args.initial_dex_price_e6;
     market.dex_impact_bps = args.initial_dex_impact_bps;
     market.oracle_updated_ts = init_ts;
-    market.max_staleness_secs = DEFAULT_MAX_STALENESS_SECS;
+    market.oracle_updated_slot = clock.slot;
+    market.max_staleness_slots = DEFAULT_MAX_STALENESS_SLOTS;
     market.price_update_count = 1;
     market.ewma_var_e12 = args.initial_ewma_var_e12;
 
