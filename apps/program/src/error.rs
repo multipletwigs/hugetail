@@ -2,8 +2,6 @@ use anchor_lang::prelude::*;
 
 #[error_code]
 pub enum ErrorCode {
-    #[msg("Custom error message")]
-    CustomError,
     #[msg("Unauthorized signer for this operation")]
     Unauthorized,
     #[msg("Amount must be greater than zero")]
@@ -42,4 +40,6 @@ pub enum ErrorCode {
     TradingAlreadyEnabled,
     #[msg("Output is below the minimum the user accepted")]
     SlippageExceeded,
+    #[msg("Account is not this program's ProgramData")]
+    InvalidProgramData,
 }

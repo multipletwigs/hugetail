@@ -17,9 +17,9 @@ Vite proxies `/api` to the Effect server on `127.0.0.1:3001`. The server exposes
 
 With the program toolchain installed, run `pnpm typecheck` and `pnpm build` from the root to check and build all three apps. Use `pnpm --filter @hugetail/program build` to build just the on-chain program.
 
-## Anchor v2 first program
+## The on-chain program
 
-The Rust workspace in `apps/program/` contains the [Anchor v2 first program](https://v2.anchor-lang.com/docs/v2/get-started/first-program/). Its `initialize` instruction creates a counter with a count of zero and records the payer as its authority.
+The Anchor v2 program in `apps/program/` runs one market per RWA mint: each market account is a PDA of the mint. A program-wide config account names the admin who may create markets. Only the program's upgrade authority can create that config (`initialize_config`), and the admin can hand the role to another key (`set_admin`). `initialize_market` takes the admin's signature and a real SPL Token or Token-2022 mint, and records the mint's decimals on the market. The launch script creates the config with the launching wallet as admin, so that wallet must be the program's upgrade authority.
 
 With Rustup and the Agave 4.4.2 tools (`solana` and `cargo-build-sbf`) on your path, run:
 
@@ -32,7 +32,7 @@ The program’s test script runs `anchor test`, builds the program, and executes
 
 ## Market configs
 
-Nothing in the program, API or web app names a specific asset. Each market is described by a JSON file in `apps/program/scripts/markets/`: the RWA's ticker, its CoinGecko id, the mainnet mint quoted on Jupiter, the demo token symbols and the seed balances. `aapl.json` is the market the program's demo scripts use.
+Nothing in the program, API or web app names a specific asset. Each market is described by a JSON file in `apps/program/scripts/markets/`: the RWA's ticker, its CoinGecko id, the mainnet mint quoted on Jupiter, the demo token symbols and the seed balances. `aaplx.json` is the market the fake-mint scripts use.
 
 The API serves every file listed in `MARKET_CONFIGS` (comma-separated; relative paths resolve against the repository root). `pnpm dev` defaults it to the NVDAx, SPYx and TSLAx markets; set it yourself, in the shell or the root `.env`, to serve others. The program scripts take the same file as `--market <path>`; the package scripts below pass the demo market.
 
@@ -51,21 +51,22 @@ By default the API runs paper markets. When a keeper key is set it drives the on
 Launch the markets on a cluster where the program is deployed (devnet by default; the wallet at `SOLANA_KEYPAIR_PATH` becomes the authority, the keeper and the test-USDC mint authority):
 
 ```sh
-pnpm --filter @hugetail/program market:launch --market scripts/markets/nvdax.json --market scripts/markets/spyx.json --market scripts/markets/tslax.json
+pnpm --filter @hugetail/program market:launch --market scripts/markets/nvdax.json --market scripts/markets/aaplx.json --market scripts/markets/tslax.json
 ```
 
 Each market account is the PDA of the config's mainnet mint, so the command is safe to repeat. Then start the app with the same `SOLANA_RPC_URL` and `KEEPER_KEYPAIR_PATH=<that wallet>`. The keeper publishes prices on-chain every `ONCHAIN_PUBLISH_SECS` (12 by default). The wallet routes are `GET /api/wallet?address=`, `POST /api/faucet` (test USDC, plus a little fee SOL for an empty wallet), `POST /api/trade/build` (an unsigned swap for the wallet to sign) and `POST /api/trade/send`.
 
-To try it without a cluster, `pnpm --filter @hugetail/program market:launch:surfpool` launches the three markets on a throwaway local validator and checks a buy and sell of every tranche. Add `--serve` to the underlying script to keep that validator running; it prints the environment to start the API with.
+To try it without a cluster, `pnpm --filter @hugetail/program market:launch:surfpool` launches the three markets on a throwaway embedded mainnet fork (the markets need the real RWA mints) and checks a buy and sell of every tranche. Add `--serve` to the underlying script to keep that validator running; it prints the environment to start the API with.
 
-## Run the mint snapshot example on Surfpool
+## Run the markets on a Surfpool mainnet fork
 
-From the repository root:
+A mainnet fork runs a local validator that copies accounts from mainnet the first time a transaction touches them; every write stays local. The markets then settle in real mainnet USDC, and the API's faucet funds wallets with Surfpool cheatcodes instead of minting. It needs the [Surfpool CLI](https://docs.surfpool.run) (`curl -sL https://run.surfpool.run/ | bash`) and, to avoid the public endpoint's rate limits, a keyed `MAINNET_RPC_URL` in the root `.env`.
 
 ```sh
-pnpm --filter @hugetail/program demo:surfpool
+pnpm fork                                                   # fork on http://127.0.0.1:8899; leave it running
+pnpm --filter @hugetail/program market:launch:fork         # deploy the program, launch the markets, check a buy and sell of every tranche
+SOLANA_RPC_URL=http://127.0.0.1:8899 \
+KEEPER_KEYPAIR_PATH=apps/program/.keys/fork-authority.json pnpm dev
 ```
 
-The command builds the Anchor program and starts an embedded [Surfpool](https://solana.com/developers/docs/tools/surfpool/sdk/configuration) instance with an ephemeral funded payer. Surfpool reads the market's `dex.mint` from mainnet. The local `snapshot_mint` instruction reads its mint address and raw supply into a new program-owned account. The script checks that account against the mint, prints the local transaction signature, and shuts down the fork.
-
-The example requires network access for the upstream read. Set `MAINNET_RPC_URL` to use a custom upstream endpoint. All writes go to the ephemeral local RPC.
+The launch creates `apps/program/.keys/fork-authority.json` as the market authority and keeper on first run, and is safe to repeat. The fork keeps its state only while it runs; pass `--db .surfpool/fork.sqlite` to `pnpm fork` to keep it across restarts. The keeper and launch script tell a fork from mainnet by asking for `surfnet_getSurfnetInfo`, which only Surfpool answers, and still refuse to run against mainnet itself.

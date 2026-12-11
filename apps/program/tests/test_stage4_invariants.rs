@@ -1,10 +1,12 @@
+mod common;
+
 use {
     anchor_lang::{
         accounts::Account, bytemuck, programs::System, solana_program::instruction::Instruction,
         Address, Id, InstructionData, Space, ToAccountMetas,
     },
     anchor_v2_testing::{Keypair, Message, Signer, VersionedMessage, VersionedTransaction},
-    hugetail_counter::{
+    hugetail::{
         constants::{MARKET_SEED, PRICE_SCALE},
         instructions::InitializeMarketArgs,
         math::{
@@ -75,22 +77,19 @@ fn assert_all_invariants(m: &Market, label: &str) {
 
 #[test]
 fn test_stage4_real_stress_replay_and_bank_run_invariants() {
-    let program_id = hugetail_counter::id();
+    let program_id = hugetail::id();
     let payer = Keypair::new();
     let keeper = Keypair::new();
-    let rwa_mint = Keypair::new();
     let usdc_mint = Keypair::new();
     let senior_mint = Keypair::new();
     let long_mint = Keypair::new();
     let short_mint = Keypair::new();
 
+    // The payer is the upgrade authority and config admin, so it may create the market.
+    let mut svm = common::deploy_with_admin(&payer);
+    let rwa_mint = common::create_mint(&mut svm, common::TOKEN_PROGRAM, 6);
     let (market_pda, _bump) =
-        Address::find_program_address(&[MARKET_SEED, rwa_mint.pubkey().as_ref()], &program_id);
-
-    let mut svm = anchor_v2_testing::svm();
-    let bytes = include_bytes!("../target/deploy/hugetail_counter.so");
-    svm.add_program(program_id, bytes).unwrap();
-    svm.airdrop(&payer.pubkey(), 5_000_000_000).unwrap();
+        Address::find_program_address(&[MARKET_SEED, rwa_mint.as_ref()], &program_id);
     svm.airdrop(&keeper.pubkey(), 5_000_000_000).unwrap();
 
     // 100 RWA @ $200 ($20k), $13,333 htUSD (150% CR), 45 RWA lent ($9k debt, $6.75k cushion -> 175% CR, 2.0x Short!)
@@ -99,7 +98,7 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
     let mut usdy_px: u64 = 1_150_000; // $1.1500 live USDY
     let init_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::InitializeMarket {
+        &hugetail::instruction::InitializeMarket {
             args: InitializeMarketArgs {
                 keeper: keeper.pubkey(),
                 usdc_mint: usdc_mint.pubkey(),
@@ -121,9 +120,10 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
             },
         }
         .data(),
-        hugetail_counter::accounts::InitializeMarket {
-            payer: payer.pubkey(),
-            rwa_mint: rwa_mint.pubkey(),
+        hugetail::accounts::InitializeMarket {
+            admin: payer.pubkey(),
+            config: common::config_pda(),
+            rwa_mint,
             market: market_pda,
             system_program: System::id(),
         }
@@ -150,7 +150,7 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
 
         let pub_ix = Instruction::new_with_bytes(
             program_id,
-            &hugetail_counter::instruction::PublishPrice {
+            &hugetail::instruction::PublishPrice {
                 price_e6: px_usd * PRICE_SCALE,
                 usdy_price_e6: usdy_px,
                 dex_price_e6: px_usd * PRICE_SCALE,
@@ -160,7 +160,7 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
                 timestamp: ts,
             }
             .data(),
-            hugetail_counter::accounts::PublishPrice {
+            hugetail::accounts::PublishPrice {
                 keeper: keeper.pubkey(),
                 market: market_pda,
             }
@@ -170,8 +170,8 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
 
         let carry_ix = Instruction::new_with_bytes(
             program_id,
-            &hugetail_counter::instruction::AccrueCarry {}.data(),
-            hugetail_counter::accounts::RebalanceMarket {
+            &hugetail::instruction::AccrueCarry {}.data(),
+            hugetail::accounts::RebalanceMarket {
                 keeper: keeper.pubkey(),
                 market: market_pda,
             }
@@ -183,8 +183,8 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
         if compute_long_rebalance(&m_pre).unwrap() != LongRebalanceAction::None {
             let ix = Instruction::new_with_bytes(
                 program_id,
-                &hugetail_counter::instruction::RebalanceLong {}.data(),
-                hugetail_counter::accounts::RebalanceMarket {
+                &hugetail::instruction::RebalanceLong {}.data(),
+                hugetail::accounts::RebalanceMarket {
                     keeper: keeper.pubkey(),
                     market: market_pda,
                 }
@@ -197,11 +197,11 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
         if compute_short_rebalance(&m_mid, false).unwrap() != ShortRebalanceAction::None {
             let ix = Instruction::new_with_bytes(
                 program_id,
-                &hugetail_counter::instruction::RebalanceShort {
+                &hugetail::instruction::RebalanceShort {
                     prefer_internal: false,
                 }
                 .data(),
-                hugetail_counter::accounts::RebalanceMarket {
+                hugetail::accounts::RebalanceMarket {
                     keeper: keeper.pubkey(),
                     market: market_pda,
                 }
@@ -233,11 +233,11 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
     let bank_run_shares = (m_after_replay.senior_supply * 90) / 100;
     let bank_run_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::RedeemSenior {
+        &hugetail::instruction::RedeemSenior {
             senior_amount: bank_run_shares,
         }
         .data(),
-        hugetail_counter::accounts::MarketUserAction {
+        hugetail::accounts::MarketUserAction {
             user: payer.pubkey(),
             market: market_pda,
         }

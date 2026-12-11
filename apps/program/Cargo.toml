@@ -1,13 +1,13 @@
 [package]
-name = "hugetail_counter"
+name = "hugetail"
 version = "0.1.0"
-description = "Hugetail counter program"
+description = "Hugetail RWA long and short mirror markets"
 edition = "2021"
 rust-version = "1.95.0"
 
 [lib]
 crate-type = ["cdylib", "lib"]
-name = "hugetail_counter"
+name = "hugetail"
 
 [features]
 default = []
@@ -22,6 +22,7 @@ anchor-lang = "=2.0.0-rc.4"
 anchor-spl = "=2.0.0-rc.4"
 
 [dev-dependencies]
+solana-account = "4.7.0"
 anchor-v2-testing = { git = "https://github.com/otter-sec/anchor.git", rev = "2cdb58ba8fd9139942ffe235ed5c5c01072138b8" }
 
 [lints.rust]

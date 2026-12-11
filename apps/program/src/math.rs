@@ -805,7 +805,8 @@ mod tests {
             paused: 0,
             dex_quote_live: 1,
             usdy_swap_slip_bps: DEFAULT_USDY_SWAP_SLIP_BPS,
-            _reserved: [0; 4],
+            rwa_decimals: 6,
+            _reserved: [0; 3],
         }
     }
 

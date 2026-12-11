@@ -1,10 +1,12 @@
+mod common;
+
 use {
     anchor_lang::{
         accounts::Account, bytemuck, programs::System, solana_program::instruction::Instruction,
         Address, Id, InstructionData, Space, ToAccountMetas,
     },
     anchor_v2_testing::{Keypair, Message, Signer, VersionedMessage, VersionedTransaction},
-    hugetail_counter::{
+    hugetail::{
         constants::{MARKET_SEED, PRICE_SCALE},
         instructions::InitializeMarketArgs,
         math::{long_effective_cr_bps, short_cr_bps, short_junior_leverage_bps},
@@ -41,23 +43,20 @@ fn decode_market(data: &[u8]) -> Market {
 
 #[test]
 fn test_dual_pool_lifecycle_and_rebalancing() {
-    let program_id = hugetail_counter::id();
+    let program_id = hugetail::id();
     let payer = Keypair::new();
     let keeper = Keypair::new();
-    let rwa_mint = Keypair::new();
     let usdc_mint = Keypair::new();
     let senior_mint = Keypair::new();
     let long_mint = Keypair::new();
     let short_mint = Keypair::new();
 
+    // The payer is the upgrade authority and config admin, so it may create the market.
+    let mut svm = common::deploy_with_admin(&payer);
+    let rwa_mint = common::create_mint(&mut svm, common::TOKEN_PROGRAM, 6);
     let (market_pda, _bump) =
-        Address::find_program_address(&[MARKET_SEED, rwa_mint.pubkey().as_ref()], &program_id);
-
-    let mut svm = anchor_v2_testing::svm();
-    let bytes = include_bytes!("../target/deploy/hugetail_counter.so");
-    svm.add_program(program_id, bytes).unwrap();
+        Address::find_program_address(&[MARKET_SEED, rwa_mint.as_ref()], &program_id);
     set_clock_ts(&mut svm, 1_700_000_000);
-    svm.airdrop(&payer.pubkey(), 2_000_000_000).unwrap();
     svm.airdrop(&keeper.pubkey(), 2_000_000_000).unwrap();
 
     // 1. Initialize market @ $200 RWA, $1.15 USDY, 27% realized EWMA vol (~289_000_000):
@@ -66,7 +65,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     let usdy_px = 1_150_000u64;
     let init_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::InitializeMarket {
+        &hugetail::instruction::InitializeMarket {
             args: InitializeMarketArgs {
                 keeper: keeper.pubkey(),
                 usdc_mint: usdc_mint.pubkey(),
@@ -88,9 +87,10 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
             },
         }
         .data(),
-        hugetail_counter::accounts::InitializeMarket {
-            payer: payer.pubkey(),
-            rwa_mint: rwa_mint.pubkey(),
+        hugetail::accounts::InitializeMarket {
+            admin: payer.pubkey(),
+            config: common::config_pda(),
+            rwa_mint,
             market: market_pda,
             system_program: System::id(),
         }
@@ -110,7 +110,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     svm.airdrop(&rogue.pubkey(), 1_000_000_000).unwrap();
     let bad_price_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::PublishPrice {
+        &hugetail::instruction::PublishPrice {
             price_e6: 180 * PRICE_SCALE,
             usdy_price_e6: usdy_px,
             dex_price_e6: 180 * PRICE_SCALE,
@@ -120,7 +120,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
             timestamp: 1_700_000_100,
         }
         .data(),
-        hugetail_counter::accounts::PublishPrice {
+        hugetail::accounts::PublishPrice {
             keeper: rogue.pubkey(),
             market: market_pda,
         }
@@ -131,7 +131,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     // 3. Price drops -15% ($200 -> $170): Long CR < 135% -> keeper rebalances Long Pool.
     let drop_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::PublishPrice {
+        &hugetail::instruction::PublishPrice {
             price_e6: 170 * PRICE_SCALE,
             usdy_price_e6: usdy_px,
             dex_price_e6: 170 * PRICE_SCALE,
@@ -141,7 +141,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
             timestamp: 1_700_000_100,
         }
         .data(),
-        hugetail_counter::accounts::PublishPrice {
+        hugetail::accounts::PublishPrice {
             keeper: keeper.pubkey(),
             market: market_pda,
         }
@@ -151,8 +151,8 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     let reb_long_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::RebalanceLong {}.data(),
-        hugetail_counter::accounts::RebalanceMarket {
+        &hugetail::instruction::RebalanceLong {}.data(),
+        hugetail::accounts::RebalanceMarket {
             keeper: keeper.pubkey(),
             market: market_pda,
         }
@@ -168,7 +168,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     //    Stage-2 CB MUST NOT deadlock — executes emergency Internal Settlement at max(oracle, dex)!
     let rally_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::PublishPrice {
+        &hugetail::instruction::PublishPrice {
             price_e6: 276 * PRICE_SCALE,
             usdy_price_e6: 1_155_000, // live USDY appreciated!
             dex_price_e6: 285 * PRICE_SCALE, // +326 bps divergence!
@@ -178,7 +178,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
             timestamp: 1_700_000_200,
         }
         .data(),
-        hugetail_counter::accounts::PublishPrice {
+        hugetail::accounts::PublishPrice {
             keeper: keeper.pubkey(),
             market: market_pda,
         }
@@ -191,11 +191,11 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     let reb_short_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::RebalanceShort {
+        &hugetail::instruction::RebalanceShort {
             prefer_internal: true,
         }
         .data(),
-        hugetail_counter::accounts::RebalanceMarket {
+        hugetail::accounts::RebalanceMarket {
             keeper: keeper.pubkey(),
             market: market_pda,
         }
@@ -212,8 +212,8 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     set_clock_ts(&mut svm, 1_700_000_000 + 7 * 86_400);
     let carry_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::AccrueCarry {}.data(),
-        hugetail_counter::accounts::RebalanceMarket {
+        &hugetail::instruction::AccrueCarry {}.data(),
+        hugetail::accounts::RebalanceMarket {
             keeper: keeper.pubkey(),
             market: market_pda,
         }
@@ -229,13 +229,13 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     // 6. Dynamic liquidity-derived caps (`update_caps`): tighten per-deposit cap to $2k -> $3k deposit rejects, $1k succeeds!
     let caps_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::UpdateCaps {
+        &hugetail::instruction::UpdateCaps {
             max_long_tvl_usd: 62_500 * PRICE_SCALE,
             max_short_debt_usd: 18_750 * PRICE_SCALE,
             max_single_deposit_usd: 2_000 * PRICE_SCALE,
         }
         .data(),
-        hugetail_counter::accounts::PublishPrice {
+        hugetail::accounts::PublishPrice {
             keeper: keeper.pubkey(),
             market: market_pda,
         }
@@ -246,11 +246,11 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     // The last publish is now 7 days old: user actions must reject the stale price until the keeper republishes.
     let stale_mezz_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::DepositMezz {
+        &hugetail::instruction::DepositMezz {
             usdc_amount: 500 * PRICE_SCALE,
         }
         .data(),
-        hugetail_counter::accounts::MarketUserAction {
+        hugetail::accounts::MarketUserAction {
             user: payer.pubkey(),
             market: market_pda,
         }
@@ -263,7 +263,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     let fresh_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::PublishPrice {
+        &hugetail::instruction::PublishPrice {
             price_e6: 276 * PRICE_SCALE,
             usdy_price_e6: 1_155_000,
             dex_price_e6: 285 * PRICE_SCALE,
@@ -273,7 +273,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
             timestamp: 1_700_000_000 + 7 * 86_400,
         }
         .data(),
-        hugetail_counter::accounts::PublishPrice {
+        hugetail::accounts::PublishPrice {
             keeper: keeper.pubkey(),
             market: market_pda,
         }
@@ -284,11 +284,11 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     // 7. Mezzanine door: verify >$2,000 dynamic single deposit cap rejects, then deposit $1,000 -> withdraw $400!
     let bad_whale_mezz = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::DepositMezz {
+        &hugetail::instruction::DepositMezz {
             usdc_amount: 3_000 * PRICE_SCALE, // exceeds dynamic $2,000 cap!
         }
         .data(),
-        hugetail_counter::accounts::MarketUserAction {
+        hugetail::accounts::MarketUserAction {
             user: payer.pubkey(),
             market: market_pda,
         }
@@ -298,11 +298,11 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     let dep_mezz_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::DepositMezz {
+        &hugetail::instruction::DepositMezz {
             usdc_amount: 1_000 * PRICE_SCALE,
         }
         .data(),
-        hugetail_counter::accounts::MarketUserAction {
+        hugetail::accounts::MarketUserAction {
             user: payer.pubkey(),
             market: market_pda,
         }
@@ -312,11 +312,11 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     let wd_mezz_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::WithdrawMezz {
+        &hugetail::instruction::WithdrawMezz {
             mezz_shares: 400 * PRICE_SCALE,
         }
         .data(),
-        hugetail_counter::accounts::MarketUserAction {
+        hugetail::accounts::MarketUserAction {
             user: payer.pubkey(),
             market: market_pda,
         }
@@ -327,11 +327,11 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     // 7. Open additional short & redeem senior at appreciated `senior_index_e6`.
     let open_short_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::OpenShort {
+        &hugetail::instruction::OpenShort {
             usdc_margin: 500 * PRICE_SCALE,
         }
         .data(),
-        hugetail_counter::accounts::MarketUserAction {
+        hugetail::accounts::MarketUserAction {
             user: payer.pubkey(),
             market: market_pda,
         }
@@ -341,11 +341,11 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     let redeem_senior_ix = Instruction::new_with_bytes(
         program_id,
-        &hugetail_counter::instruction::RedeemSenior {
+        &hugetail::instruction::RedeemSenior {
             senior_amount: 1_000 * PRICE_SCALE,
         }
         .data(),
-        hugetail_counter::accounts::MarketUserAction {
+        hugetail::accounts::MarketUserAction {
             user: payer.pubkey(),
             market: market_pda,
         }

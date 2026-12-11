@@ -58,6 +58,20 @@ const pda = async (seeds: (Uint8Array | ReturnType<typeof addressEncoder.encode>
 export const marketPda = (rwaMint: Address) =>
   pda([text.encode("market"), addressEncoder.encode(rwaMint)])
 
+/** The program-wide config naming the admin who may create markets. */
+export const configPda = () => pda([text.encode("config")])
+
+export const BPF_LOADER_UPGRADEABLE = address("BPFLoaderUpgradeab1e11111111111111111111111")
+
+/** The program's ProgramData account, which records its upgrade authority. */
+export const programDataAddress = async () =>
+  (
+    await getProgramDerivedAddress({
+      programAddress: BPF_LOADER_UPGRADEABLE,
+      seeds: [addressEncoder.encode(PROGRAM_ID)]
+    })
+  )[0]
+
 export interface MarketAddresses {
   market: Address
   usdcVault: Address
@@ -145,15 +159,47 @@ const initializeMarketEncoder = ixEncoder(
   ])
 )
 
+const initializeConfigEncoder = ixEncoder(
+  "initialize_config",
+  getStructEncoder([["admin", addressEncoder]])
+)
+
+/** Upgrade authority only: creates the config and names `admin`. */
+export function initializeConfigIx(
+  upgradeAuthority: TransactionSigner,
+  programData: Address,
+  config: Address,
+  admin: Address
+): Instruction {
+  return {
+    programAddress: PROGRAM_ID,
+    accounts: [
+      signerMeta(upgradeAuthority, true),
+      readonly(programData),
+      writable(config),
+      readonly(SYSTEM_PROGRAM)
+    ],
+    data: initializeConfigEncoder.encode({ admin })
+  }
+}
+
+/** Admin only: creates the market for `rwaMint`, which must be an SPL Token or Token-2022 mint. */
 export function initializeMarketIx(
-  payer: TransactionSigner,
+  admin: TransactionSigner,
+  config: Address,
   rwaMint: Address,
   market: Address,
   args: InitializeMarketArgs
 ): Instruction {
   return {
     programAddress: PROGRAM_ID,
-    accounts: [signerMeta(payer, true), readonly(rwaMint), writable(market), readonly(SYSTEM_PROGRAM)],
+    accounts: [
+      signerMeta(admin, true),
+      readonly(config),
+      readonly(rwaMint),
+      writable(market),
+      readonly(SYSTEM_PROGRAM)
+    ],
     data: initializeMarketEncoder.encode(args)
   }
 }
@@ -291,6 +337,23 @@ export function mintToIx(
       ["instruction", u8],
       ["amount", u64]
     ]).encode({ instruction: 7, amount })
+  }
+}
+
+/** SPL Token `Transfer`. */
+export function transferTokenIx(
+  source: Address,
+  destination: Address,
+  owner: TransactionSigner,
+  amount: bigint
+): Instruction {
+  return {
+    programAddress: TOKEN_PROGRAM,
+    accounts: [writable(source), writable(destination), signerMeta(owner, false)],
+    data: getStructEncoder([
+      ["instruction", u8],
+      ["amount", u64]
+    ]).encode({ instruction: 3, amount })
   }
 }
 

@@ -74,6 +74,8 @@ export interface MarketState {
   paused: number
   dexQuoteLive: number
   usdySwapSlipBps: number
+  /** Decimals of the RWA mint, recorded by the program when the market is created. */
+  rwaDecimals: number
 }
 
 export type LongRebalancePlan =
@@ -203,6 +205,7 @@ export function createInitialMarketFromLiveData(args: {
     deskUsdcReserve: bigint
   }
   rwaMint: string
+  rwaDecimals: number
   rwaPriceE6: bigint
   usdyPriceE6: bigint
   dexPriceE6: bigint
@@ -291,7 +294,8 @@ export function createInitialMarketFromLiveData(args: {
     bump: 255,
     paused: 0,
     dexQuoteLive: args.dexQuoteLive ? 1 : 0,
-    usdySwapSlipBps: args.usdySwapSlipBps
+    usdySwapSlipBps: args.usdySwapSlipBps,
+    rwaDecimals: args.rwaDecimals
   }
 }
 

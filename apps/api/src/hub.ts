@@ -310,7 +310,12 @@ export class Hub {
       /** Set when markets are live on a cluster and trades are signed by the user's wallet. */
       chain:
         this.chain && this.tradable().length > 0
-          ? { cluster: this.chain.cluster, faucetUsd: toNum(FAUCET_USDC_E6) }
+          ? {
+              cluster: this.chain.cluster,
+              faucetUsd: toNum(FAUCET_USDC_E6),
+              // Only a local fork's RPC is shared, for explorer links: a cluster RPC may carry a key.
+              ...(this.chain.cluster === "mainnet-fork" ? { rpcUrl: this.chain.rpcUrl } : {})
+            }
           : null,
       account: {
         startingUsd: toNum(STARTING_CASH_E6),

@@ -1,18 +1,15 @@
 use anchor_lang::prelude::*;
 
+/// Program-wide settings: the admin who may create markets. Created once by the program's
+/// upgrade authority, so nobody else can claim it (or a market's PDA) first.
 #[account]
-pub struct Counter {
-    pub count: u64,
-    pub authority: Address,
+pub struct Config {
+    pub admin: Address,
+    pub bump: u8,
+    pub _reserved: [u8; 7],
 }
 
-#[account]
-pub struct MintSnapshot {
-    pub mint: Address,
-    pub raw_supply: u64,
-}
-
-/// Core Hugetail / Shorttail RWA Long + Short Mirror Pool market state.
+/// Core Hugetail RWA Long + Short Mirror Pool market state.
 /// Ordered for zero implicit padding (`bytemuck::Pod` / `repr(C)`):
 /// 43 x 8-byte scalars (344B) + 8 x 32-byte addresses (256B) + 8 x 1-byte flags (8B) = 608B (+8B disc = 616B).
 #[account]
@@ -90,5 +87,7 @@ pub struct Market {
     pub paused: u8,
     pub dex_quote_live: u8,
     pub usdy_swap_slip_bps: u8,
-    pub _reserved: [u8; 4],
+    /// Decimals of the RWA mint, read from the mint when the market is created.
+    pub rwa_decimals: u8,
+    pub _reserved: [u8; 3],
 }

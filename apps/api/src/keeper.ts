@@ -144,6 +144,7 @@ export class MarketKeeper {
             deskUsdcReserve: toFixed6(cfg.seed.deskUsdcReserve)
           },
           rwaMint: cfg.dex.mint,
+          rwaDecimals: cfg.dex.decimals,
           rwaPriceE6: feed.rwaPriceE6,
           usdyPriceE6: feed.usdyPriceE6,
           dexPriceE6: feed.dexPriceE6,

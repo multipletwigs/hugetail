@@ -1,4 +1,5 @@
 use anchor_lang::prelude::*;
+use anchor_spl::token_interface::Mint;
 
 use crate::{
     constants::{
@@ -6,12 +7,13 @@ use crate::{
         DEFAULT_LONG_LEVERAGE_FEE_BPS, DEFAULT_LOWER_CR_BPS, DEFAULT_MAX_ORACLE_DEV_BPS,
         DEFAULT_MAX_STALENESS_SECS, DEFAULT_MEZZ_YIELD_BPS, DEFAULT_SHORT_BORROW_CAP_BPS,
         DEFAULT_SHORT_LOWER_CR_BPS, DEFAULT_SHORT_TARGET_CR_BPS, DEFAULT_SHORT_UPPER_CR_BPS,
-        DEFAULT_TARGET_CR_BPS, DEFAULT_UPPER_CR_BPS, DEFAULT_USDY_SWAP_SLIP_BPS, MARKET_SEED,
+        DEFAULT_TARGET_CR_BPS, DEFAULT_UPPER_CR_BPS, DEFAULT_USDY_SWAP_SLIP_BPS, CONFIG_SEED,
+        MARKET_SEED,
         MAX_LONG_POOL_TVL_USD, MAX_SHORT_DEBT_USD, MAX_SINGLE_DEPOSIT_USD, PRICE_SCALE,
     },
     error::ErrorCode,
     math::{rwa_to_usd, usd_to_usdy_shares},
-    state::Market,
+    state::{Config, Market},
 };
 
 #[derive(AnchorSerialize, AnchorDeserialize, IdlType, Clone, Debug)]
@@ -35,15 +37,19 @@ pub struct InitializeMarketArgs {
     pub desk_usdc_reserve: u64,
 }
 
+/// Creates the market for one RWA mint. Only the config's admin can, so no one else can claim a
+/// mint's market PDA first; the admin becomes the market's authority.
 #[derive(Accounts)]
 pub struct InitializeMarket {
     #[account(mut)]
-    pub payer: Signer,
-    /// CHECK: Underlying RWA mint address (e.g. a fake SPL mint for a demo) used as PDA seed.
-    pub rwa_mint: UncheckedAccount,
+    pub admin: Signer,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<Config>,
+    /// The underlying RWA: an SPL Token or Token-2022 mint, and the market's PDA seed.
+    pub rwa_mint: InterfaceAccount<Mint>,
     #[account(
         init,
-        payer = payer,
+        payer = admin,
         seeds = [MARKET_SEED, rwa_mint.address().as_ref()],
         bump
     )]
@@ -55,6 +61,10 @@ pub fn handle_initialize_market(
     ctx: &mut Context<InitializeMarket>,
     args: InitializeMarketArgs,
 ) -> Result<()> {
+    require!(
+        ctx.accounts.config.admin == *ctx.accounts.admin.address(),
+        ErrorCode::Unauthorized
+    );
     require!(args.initial_price_e6 > 0, ErrorCode::InvalidPrice);
     require!(args.initial_usdy_price_e6 > 0, ErrorCode::InvalidPrice);
     require!(args.initial_dex_price_e6 > 0, ErrorCode::InvalidPrice);
@@ -150,7 +160,7 @@ pub fn handle_initialize_market(
     market.accrued_carry_usdc = 0;
     market.last_carry_ts = init_ts;
 
-    market.authority = *ctx.accounts.payer.address();
+    market.authority = *ctx.accounts.admin.address();
     market.keeper = args.keeper;
     market.rwa_mint = *ctx.accounts.rwa_mint.address();
     market.usdc_mint = args.usdc_mint;
@@ -163,8 +173,9 @@ pub fn handle_initialize_market(
     market.paused = 0;
     market.dex_quote_live = 1;
     market.usdy_swap_slip_bps = DEFAULT_USDY_SWAP_SLIP_BPS;
-    market._reserved = [0; 4];
+    market.rwa_decimals = ctx.accounts.rwa_mint.decimals();
+    market._reserved = [0; 3];
 
-    msg!("Shorttail 2x market initialized with paid htUSD & Mezzanine indices");
+    msg!("Market initialized");
     Ok(())
 }

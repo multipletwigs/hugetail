@@ -2,17 +2,23 @@
 // vault and tranche share mints, and fills the vault with fake USDC so sells can be paid out.
 //
 //   node scripts/launch-market.mjs --market <config.json> [--market <config.json> ...]
-//        [--surfpool]   run on a throwaway local validator and check a buy/sell round trip
+//        [--surfpool]   run on a throwaway embedded mainnet fork and check a buy/sell round trip
 //        [--serve]      with --surfpool: keep the validator running for the API and web app
+//        [--fork]       run on a Surfpool mainnet fork (`pnpm fork`) with real USDC
 //
-// Without --surfpool it targets SOLANA_RPC_URL (devnet by default) with the wallet at
+// Without --surfpool or --fork it targets SOLANA_RPC_URL (devnet by default) with the wallet at
 // SOLANA_KEYPAIR_PATH (~/.config/solana/id.json), which becomes the market authority, the keeper
 // and the fake-USDC mint authority. The program must already be deployed there.
+//
+// With --fork it targets FORK_RPC_URL (http://127.0.0.1:8899), a running Surfpool fork of mainnet.
+// It deploys the program if missing, uses a local authority/keeper key (.keys/fork-authority.json)
+// and settles in mainnet USDC, funded with Surfpool cheatcodes since real USDC cannot be minted.
 //
 // Each market account is the PDA of the config's mainnet mint, so launching is idempotent: a
 // market that already exists is left alone. One fake-USDC mint is shared by every market on a
 // cluster; its address is kept in .keys/usdc-<cluster>.json.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -27,6 +33,7 @@ import {
   createSolanaRpcSubscriptions,
   createTransactionMessage,
   generateKeyPairSigner,
+  getAddressDecoder,
   getSignatureFromTransaction,
   pipe,
   sendAndConfirmTransactionFactory,
@@ -47,26 +54,39 @@ import {
   createAccountIx,
   createAtaIx,
   enableTradingIx,
+  configPda,
+  initializeConfigIx,
   initializeMarketIx,
+  programDataAddress,
   initializeMintIx,
   marketAddresses,
   marketPda,
   mintToIx,
   tradeIx,
   transferSolIx,
+  transferTokenIx,
 } from "../../api/src/program.ts";
 import { decodeMarketAccount } from "../../api/src/solana.ts";
+import {
+  MAINNET_GENESIS,
+  MAINNET_USDC_MINT,
+  isSurfnet,
+  setLamports,
+  setProgramAuthority,
+  setTokenBalance,
+} from "../../api/src/surfnet.ts";
 
 const rootEnv = fileURLToPath(new URL("../../../.env", import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
-const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 const PRICE_SCALE = 1_000_000n;
 const toE6 = (n) => BigInt(Math.round(n * 1_000_000));
 const fmt = (e6) => (Number(e6) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 const useSurfpool = process.argv.includes("--surfpool");
 const serve = process.argv.includes("--serve");
+const useFork = process.argv.includes("--fork");
+if (useFork && useSurfpool) throw new Error("Pass --surfpool or --fork, not both");
 const configPaths = process.argv.flatMap((arg, i, argv) =>
   arg === "--market" && argv[i + 1] ? [resolve(argv[i + 1])] : [],
 );
@@ -77,23 +97,40 @@ const configs = await Promise.all(
   configPaths.map(async (path) => JSON.parse(await readFile(path, "utf8"))),
 );
 
-const surfnet = useSurfpool ? Surfnet.startWithConfig({ offline: true }) : null;
+// The market's RWA must be a real mint, so even the throwaway validator forks mainnet.
+const surfnet = useSurfpool
+  ? Surfnet.startWithConfig({
+      offline: false,
+      remoteRpcUrl: process.env.MAINNET_RPC_URL ?? "https://api.mainnet-beta.solana.com",
+    })
+  : null;
 const rpcUrl = surfnet
   ? surfnet.rpcUrl
-  : (process.env.SOLANA_RPC_URL ?? "https://api.devnet.solana.com");
+  : useFork
+    ? (process.env.FORK_RPC_URL ?? "http://127.0.0.1:8899")
+    : (process.env.SOLANA_RPC_URL ?? "https://api.devnet.solana.com");
 const wsUrl = surfnet
   ? surfnet.wsUrl
-  : (process.env.SOLANA_WS_URL ?? rpcUrl.replace(/^http/, "ws").replace(":8899", ":8900"));
-const cluster = surfnet ? "surfpool" : new URL(rpcUrl).hostname.includes("devnet") ? "devnet" : "custom";
+  : useFork
+    ? rpcUrl.replace(/^http/, "ws").replace(":8899", ":8900")
+    : (process.env.SOLANA_WS_URL ?? rpcUrl.replace(/^http/, "ws").replace(":8899", ":8900"));
+const cluster = surfnet
+  ? "surfpool"
+  : useFork
+    ? "mainnet-fork"
+    : new URL(rpcUrl).hostname.includes("devnet")
+      ? "devnet"
+      : "custom";
 const keysDir = fileURLToPath(new URL("../.keys/", import.meta.url));
+const soPath = fileURLToPath(new URL("../target/deploy/hugetail.so", import.meta.url));
+const programKeypairPath = fileURLToPath(
+  new URL("../target/deploy/hugetail-keypair.json", import.meta.url),
+);
 
 let keepRunning = false;
 try {
   if (surfnet) {
-    surfnet.deploy({
-      programId: PROGRAM_ID,
-      soPath: fileURLToPath(new URL("../target/deploy/hugetail_counter.so", import.meta.url)),
-    });
+    surfnet.deploy({ programId: PROGRAM_ID, soPath });
   }
   const rpc = createSolanaRpc(rpcUrl);
   const confirm = sendAndConfirmTransactionFactory({
@@ -101,10 +138,16 @@ try {
     rpcSubscriptions: createSolanaRpcSubscriptions(wsUrl),
   });
 
-  const keypairPath = (process.env.SOLANA_KEYPAIR_PATH ?? "~/.config/solana/id.json").replace(
-    /^~/,
-    homedir(),
-  );
+  await mkdir(keysDir, { recursive: true });
+  const keypairPath = useFork
+    ? resolve(keysDir, "fork-authority.json")
+    : (process.env.SOLANA_KEYPAIR_PATH ?? "~/.config/solana/id.json").replace(/^~/, homedir());
+  if (useFork && !existsSync(keypairPath)) {
+    const fresh = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", fresh.privateKey));
+    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", fresh.publicKey));
+    await writeFile(keypairPath, JSON.stringify([...pkcs8.slice(-32), ...raw]), { mode: 0o600 });
+  }
   const payer = await createKeyPairSignerFromBytes(
     surfnet
       ? surfnet.payerSecretKey
@@ -132,8 +175,33 @@ try {
       ? BigInt((await rpc.getTokenAccountBalance(account).send()).value.amount)
       : 0n;
 
-  // These markets use fake USDC and a keeper-set price: never launch them on mainnet.
-  if ((await rpc.getGenesisHash().send()) === MAINNET_GENESIS) {
+  // These markets use test USDC and a keeper-set price: never launch them on mainnet. A Surfpool
+  // fork reports mainnet's genesis hash too, but answers Surfpool's own RPC methods.
+  const onMainnetGenesis = (await rpc.getGenesisHash().send()) === MAINNET_GENESIS;
+  if (useFork) {
+    if (!(await isSurfnet(rpcUrl))) {
+      throw new Error(`${rpcUrl} is not a Surfpool instance. Start the fork first: pnpm fork`);
+    }
+    if (!onMainnetGenesis) {
+      throw new Error(`${rpcUrl} is not a fork of mainnet. Start it with: pnpm fork`);
+    }
+    // The fork's SOL is free: keep the authority well funded for fees and rent.
+    await setLamports(rpcUrl, payer.address, 100_000_000_000n);
+    // Deploy, or upgrade to the latest build: the fork is ours, so it always runs current code.
+    {
+      execFileSync(
+        "solana",
+        [
+          "program", "deploy", soPath,
+          "--program-id", programKeypairPath,
+          "--keypair", keypairPath,
+          "--url", rpcUrl,
+          "--use-rpc",
+        ],
+        { stdio: "inherit" },
+      );
+    }
+  } else if (onMainnetGenesis && !surfnet) {
     throw new Error(
       "SOLANA_RPC_URL points at mainnet. Set it to a devnet endpoint, e.g. https://api.devnet.solana.com",
     );
@@ -145,14 +213,34 @@ try {
   }
   console.log(`Cluster: ${cluster}   Authority / keeper: ${payer.address}`);
 
-  // 1. The fake-USDC mint shared by every market on this cluster.
-  await mkdir(keysDir, { recursive: true });
+  // 0. The config naming the admin who may create markets. Only the program's upgrade authority
+  // can create it, so on Surfpool make sure that is this wallet before trying.
+  const config = await configPda();
+  if (!(await exists(config))) {
+    if (surfnet || useFork) await setProgramAuthority(rpcUrl, PROGRAM_ID, payer.address);
+    await send([initializeConfigIx(payer, await programDataAddress(), config, payer.address)]);
+    console.log(`Created config ${config} with admin ${payer.address}`);
+  } else {
+    const raw = (await rpc.getAccountInfo(config, { encoding: "base64" }).send()).value;
+    const admin = getAddressDecoder().decode(Buffer.from(raw.data[0], "base64"), 8);
+    if (admin !== payer.address) {
+      throw new Error(`Only the admin ${admin} can create markets; this wallet is ${payer.address}`);
+    }
+  }
+
+  // 1. The settlement mint: mainnet USDC on a fork, otherwise a fake-USDC mint shared by every
+  // market on this cluster.
   const usdcFile = resolve(keysDir, `usdc-${cluster}.json`);
   let usdcMint;
-  if (!surfnet && existsSync(usdcFile)) {
+  if (useFork) {
+    usdcMint = address(MAINNET_USDC_MINT);
+    console.log(`Using mainnet USDC ${usdcMint}`);
+  } else if (!surfnet && existsSync(usdcFile)) {
     usdcMint = address(JSON.parse(await readFile(usdcFile, "utf8")).mint);
   }
-  if (!usdcMint || !(await exists(usdcMint))) {
+  if (useFork) {
+    // Mainnet USDC: never replaced by a fake mint.
+  } else if (!usdcMint || !(await exists(usdcMint))) {
     const mint = await generateKeyPairSigner();
     const lamports = await rpc.getMinimumBalanceForRentExemption(MINT_SPACE).send();
     await send([
@@ -177,13 +265,14 @@ try {
     const market = await marketPda(rwaMint);
     const addrs = await marketAddresses(market);
 
-    if (!(await exists(market))) {
+    const fresh = !(await exists(market));
+    if (fresh) {
       const priceE6 = toE6(rwaUsd.get(cfg.coingeckoId));
       // Long pool at 150% CR; the short pool borrows from it and posts a 75% cushion (175% CR).
       const initialLongRwa = toE6(cfg.seed.longRwa);
       const initialShortBorrowRwa = toE6(cfg.seed.shortBorrowRwa);
       await send([
-        initializeMarketIx(payer, rwaMint, market, {
+        initializeMarketIx(payer, config, rwaMint, market, {
           keeper: payer.address,
           usdcMint,
           seniorMint: SYSTEM_PROGRAM,
@@ -216,24 +305,43 @@ try {
     const target = toE6(cfg.seed.deskUsdcReserve);
     const held = await tokenBalance(addrs.usdcVault);
     if (held < target) {
-      await send([mintToIx(usdcMint, addrs.usdcVault, payer, target - held)]);
-      console.log(`${cfg.symbol}: vault filled to ${fmt(target)} fUSDC`);
+      if (useFork) {
+        // The vault is a program-owned account, so fund the authority and transfer from it.
+        const payerUsdc = await ataOf(payer.address, usdcMint);
+        const deficit = target - held;
+        await setTokenBalance(rpcUrl, payer.address, usdcMint, (await tokenBalance(payerUsdc)) + deficit);
+        await send([transferTokenIx(payerUsdc, addrs.usdcVault, payer, deficit)]);
+      } else {
+        await send([mintToIx(usdcMint, addrs.usdcVault, payer, target - held)]);
+      }
+      console.log(`${cfg.symbol}: vault filled to ${fmt(target)} ${useFork ? "USDC" : "fUSDC"}`);
     }
-    launched.push({ cfg, addrs });
+    launched.push({ cfg, addrs, fresh });
   }
 
   // 3. On Surfpool, prove the swap path: a fresh user buys and sells every tranche.
-  if (surfnet) {
+  if (surfnet || useFork) {
     const user = await generateKeyPairSigner();
     const userUsdc = await ataOf(user.address, usdcMint);
     const startUsdc = 10_000n * PRICE_SCALE;
-    await send([
-      transferSolIx(payer, user.address, 1_000_000_000n),
-      createAtaIx(payer, userUsdc, user.address, usdcMint),
-      mintToIx(usdcMint, userUsdc, payer, startUsdc),
-    ]);
+    if (useFork) {
+      await setLamports(rpcUrl, user.address, 1_000_000_000n);
+      await setTokenBalance(rpcUrl, user.address, usdcMint, startUsdc);
+    } else {
+      await send([
+        transferSolIx(payer, user.address, 1_000_000_000n),
+        createAtaIx(payer, userUsdc, user.address, usdcMint),
+        mintToIx(usdcMint, userUsdc, payer, startUsdc),
+      ]);
+    }
 
-    for (const { cfg, addrs } of launched) {
+    for (const { cfg, addrs, fresh } of launched) {
+      // A market from an earlier run is priced at the keeper's last publish, which the program
+      // rejects as stale once the keeper has been stopped for a minute; only check new markets.
+      if (!fresh) {
+        console.log(`${cfg.symbol}: existing market, round trip skipped`);
+        continue;
+      }
       for (const tranche of TRANCHES) {
         const userShares = await ataOf(user.address, addrs.mints[tranche]);
         const spend = 1_000n * PRICE_SCALE;
@@ -311,7 +419,8 @@ try {
       assert.equal(state.usdcMint, usdcMint);
       assert.equal(state.mezzMint, addrs.mints.mezz);
     }
-    console.log("Swap round trips verified on Surfpool.");
+    const checked = launched.filter((l) => l.fresh).length;
+    if (checked > 0) console.log(`Swap round trips verified on ${checked} new market(s).`);
   }
 
   if (surfnet && serve) {
@@ -326,6 +435,9 @@ try {
       process.exit(0);
     });
     setInterval(() => {}, 1 << 30);
+  } else if (useFork) {
+    console.log("\nStart the API against the fork with:");
+    console.log(`  SOLANA_RPC_URL=${rpcUrl} KEEPER_KEYPAIR_PATH=${keypairPath}`);
   } else if (!surfnet) {
     console.log("\nStart the API on this cluster with the same SOLANA_RPC_URL and:");
     console.log(`  KEEPER_KEYPAIR_PATH=${keypairPath}`);

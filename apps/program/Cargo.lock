@@ -1438,12 +1438,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "hugetail_counter"
+name = "hugetail"
 version = "0.1.0"
 dependencies = [
  "anchor-lang",
  "anchor-spl",
  "anchor-v2-testing",
+ "solana-account",
 ]
 
 [[package]]

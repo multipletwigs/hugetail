@@ -87,6 +87,29 @@ function cgEndpoint(): { base: string; headers: Record<string, string>; isPro: b
   }
 }
 
+/** Earliest time the next Jupiter request may start; requests take turns through this. */
+let nextJupiterSlot = 0
+
+/**
+ * A Jupiter API request: the keyed endpoint when JUPITER_API_KEY is set, otherwise the keyless one.
+ * Both rate-limit per key (a free key allows about 10 requests per 10 seconds), so every request
+ * waits its turn at JUPITER_RPS requests a second (default 1). The timeout starts once the request
+ * is sent, so time spent queued does not count against it.
+ */
+async function jupiter(path: string, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
+  const gapMs = 1000 / Math.max(0.1, Number(process.env.JUPITER_RPS ?? "1"))
+  const startAt = Math.max(Date.now(), nextJupiterSlot)
+  nextJupiterSlot = startAt + gapMs
+  if (startAt > Date.now()) await new Promise((r) => setTimeout(r, startAt - Date.now()))
+  signal?.throwIfAborted()
+  const key = process.env.JUPITER_API_KEY?.trim()
+  const timeout = AbortSignal.timeout(timeoutMs)
+  return fetch(`${key ? "https://api.jup.ag" : "https://lite-api.jup.ag"}${path}`, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    headers: key ? { "x-api-key": key } : {}
+  })
+}
+
 async function fetchJupiterRwaMetrics(
   dex: MarketConfig["dex"],
   fallbackSpotUsd: number,
@@ -99,27 +122,27 @@ async function fetchJupiterRwaMetrics(
   usdySwapSlipBps: number
   dexQuoteLive: boolean
 }> {
-  const timeout = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(8_000)])
-    : AbortSignal.timeout(8_000)
-
   const usdy50kRaw = Math.round((50_000 / Math.max(0.5, usdySpotUsd)) * 1e6)
   const [buy1kRes, sell1kRes, buy50kRes, usdy50kRes] = await Promise.all([
-    fetch(
-      `https://lite-api.jup.ag/swap/v1/quote?inputMint=${USDC_MINT}&outputMint=${dex.mint}&amount=1000000000&slippageBps=500`,
-      { signal: timeout }
+    jupiter(
+      `/swap/v1/quote?inputMint=${USDC_MINT}&outputMint=${dex.mint}&amount=1000000000&slippageBps=500`,
+      8_000,
+      signal
     ),
-    fetch(
-      `https://lite-api.jup.ag/swap/v1/quote?inputMint=${dex.mint}&outputMint=${USDC_MINT}&amount=${Math.round((1000 / fallbackSpotUsd) * 10 ** dex.decimals)}&slippageBps=500`,
-      { signal: timeout }
+    jupiter(
+      `/swap/v1/quote?inputMint=${dex.mint}&outputMint=${USDC_MINT}&amount=${Math.round((1000 / fallbackSpotUsd) * 10 ** dex.decimals)}&slippageBps=500`,
+      8_000,
+      signal
     ),
-    fetch(
-      `https://lite-api.jup.ag/swap/v1/quote?inputMint=${USDC_MINT}&outputMint=${dex.mint}&amount=50000000000&slippageBps=500`,
-      { signal: timeout }
+    jupiter(
+      `/swap/v1/quote?inputMint=${USDC_MINT}&outputMint=${dex.mint}&amount=50000000000&slippageBps=500`,
+      8_000,
+      signal
     ),
-    fetch(
-      `https://lite-api.jup.ag/swap/v1/quote?inputMint=${USDY_MINT}&outputMint=${USDC_MINT}&amount=${usdy50kRaw}&slippageBps=500`,
-      { signal: timeout }
+    jupiter(
+      `/swap/v1/quote?inputMint=${USDY_MINT}&outputMint=${USDC_MINT}&amount=${usdy50kRaw}&slippageBps=500`,
+      8_000,
+      signal
     )
   ])
 
@@ -142,7 +165,9 @@ async function fetchJupiterRwaMetrics(
   }
 
   let impact50kBps = 125
-  if (buy50kRes.ok) {
+  if (!buy50kRes.ok) {
+    console.warn(`Jupiter $50k quote for ${dex.mint} failed (HTTP ${buy50kRes.status}); using 125 bps`)
+  } else {
     const q50 = (await buy50kRes.json()) as { priceImpactPct?: string }
     const pct = Number(q50.priceImpactPct ?? "0")
     if (Number.isFinite(pct) && pct > 0) {
@@ -177,22 +202,23 @@ const DEX_QUOTE_MAX_AGE_MS = 60_000
 const SPOT_MAX_AGE_MS = 10_000
 /** Depth quotes cost four Jupiter requests, so one market is re-quoted every this many polls. */
 const DEPTH_EVERY_POLLS = 6
-/** The DEX price sets the oracle price only while it is within this distance of CoinGecko's. */
-const MAX_DEX_ORACLE_GAP = 0.03
 
 /** Jupiter's on-chain USD price for every mint in one request; mints without a price are omitted. */
 export async function fetchJupiterPrices(
   mints: string[],
   signal?: AbortSignal
 ): Promise<Map<string, number>> {
-  const timeout = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(4_000)])
-    : AbortSignal.timeout(4_000)
-  const res = await fetch(`https://lite-api.jup.ag/price/v3?ids=${mints.join(",")}`, {
-    signal: timeout
-  })
-  if (!res.ok) throw new Error(`Jupiter price HTTP ${res.status}`)
-  const data = (await res.json()) as Record<string, { usdPrice?: number }>
+  // The price endpoint takes at most 50 mints per request.
+  const chunks: string[][] = []
+  for (let i = 0; i < mints.length; i += 50) chunks.push(mints.slice(i, i + 50))
+  const pages = await Promise.all(
+    chunks.map(async (chunk) => {
+      const res = await jupiter(`/price/v3?ids=${chunk.join(",")}`, 4_000, signal)
+      if (!res.ok) throw new Error(`Jupiter price HTTP ${res.status}`)
+      return (await res.json()) as Record<string, { usdPrice?: number }>
+    })
+  )
+  const data = Object.assign({}, ...pages) as Record<string, { usdPrice?: number }>
   const prices = new Map<string, number>()
   for (const mint of mints) {
     const usd = data[mint]?.usdPrice
@@ -261,8 +287,8 @@ class UsdyPrice {
  * as the reference price, and Jupiter depth is re-quoted for one market every few polls
  * (round-robin), which keeps the request rate flat as markets are added.
  *
- * The oracle price a market trades at is the Jupiter price while that is live and close to
- * CoinGecko's, and CoinGecko's otherwise, so a thin or manipulated pool cannot set it alone.
+ * The oracle price a market trades at is always CoinGecko's. The Jupiter price is published
+ * beside it, so the program's oracle-vs-DEX check compares two independent sources.
  */
 export class FeedSource {
   private readonly cfgs: MarketConfig[]
@@ -345,8 +371,7 @@ export class FeedSource {
             ? jup.dexMidUsd
             : 0
       const dexQuoteLive = dexMidUsd > 0
-      const gap = dexQuoteLive ? Math.abs(dexMidUsd - referenceUsd) / referenceUsd : 1
-      const rwaUsd = gap <= MAX_DEX_ORACLE_GAP ? dexMidUsd : referenceUsd
+      const rwaUsd = referenceUsd
       const impact50kBps = jup?.impact50kBps ?? 125
       feeds.set(cfg.id, {
         rwaUsd,

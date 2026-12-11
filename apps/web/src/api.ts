@@ -118,7 +118,12 @@ export interface Account {
 export interface AppState {
   markets: Market[];
   /** Set when the markets are live on a cluster; trades are then signed by the user's wallet. */
-  chain: { cluster: string; faucetUsd: number } | null;
+  chain: {
+    cluster: string;
+    faucetUsd: number;
+    /** The local fork's RPC, set only on a mainnet fork, for explorer links. */
+    rpcUrl?: string;
+  } | null;
   /** The shared paper account, used when `chain` is null. */
   account: Account;
 }

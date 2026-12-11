@@ -1,8 +1,12 @@
 use anchor_lang::prelude::*;
 
-#[constant]
-pub const SEED: &str = "anchor";
+/// PDA seed of the program-wide config that names the admin allowed to create markets.
+pub const CONFIG_SEED: &[u8] = b"config";
+/// The upgradeable BPF loader, owner of the program's ProgramData account (which records the
+/// upgrade authority that may initialise the config).
+pub const BPF_LOADER_UPGRADEABLE: Address = anchor_lang::address!("BPFLoaderUpgradeab1e11111111111111111111111");
 
+/// PDA seed of a market, followed by its RWA mint: one market per RWA mint.
 pub const MARKET_SEED: &[u8] = b"market";
 /// PDA seeds (each followed by the market address) for the USDC vault and the tranche share mints.
 pub const VAULT_SEED: &[u8] = b"vault";

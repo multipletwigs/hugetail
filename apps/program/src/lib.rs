@@ -11,19 +11,19 @@ pub use instructions::*;
 declare_id!("huge49Pf3QDGoAtrGmhJzonx1UFggq6JTjMbgCFx4NH");
 
 #[program]
-pub mod hugetail_counter {
+pub mod hugetail {
     use super::*;
 
-    pub fn initialize(ctx: &mut Context<Initialize>) -> Result<()> {
-        initialize::handler(ctx)
+    /// Upgrade authority only: names the admin who may create markets.
+    pub fn initialize_config(ctx: &mut Context<InitializeConfig>, admin: Address) -> Result<()> {
+        config::initialize_config(ctx, admin)
     }
 
-    pub fn snapshot_mint(ctx: &mut Context<SnapshotMint>) -> Result<()> {
-        ctx.accounts.snapshot.mint = *ctx.accounts.mint.address();
-        ctx.accounts.snapshot.raw_supply = ctx.accounts.mint.supply();
-        Ok(())
+    pub fn set_admin(ctx: &mut Context<SetAdmin>, new_admin: Address) -> Result<()> {
+        config::set_admin(ctx, new_admin)
     }
 
+    /// Admin only: creates the market for one RWA mint.
     pub fn initialize_market(
         ctx: &mut Context<InitializeMarket>,
         args: InitializeMarketArgs,

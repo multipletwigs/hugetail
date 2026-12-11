@@ -54,11 +54,12 @@ import {
   type MarketAddresses,
   type TrancheName
 } from "./program.ts"
+import { MAINNET_GENESIS, isSurfnet, setLamports, setTokenBalance } from "./surfnet.ts"
 
 export { PROGRAM_ID }
 
 
-// Exact Anchor v2 IDL discriminators from apps/program/target/idl/hugetail_counter.json
+// Exact Anchor v2 IDL discriminators from apps/program/target/idl/hugetail.json
 const DISC = {
   publish_price: Uint8Array.from([117, 13, 6, 171, 29, 204, 11, 1]),
   update_caps: Uint8Array.from([188, 115, 142, 158, 12, 242, 220, 239]),
@@ -147,7 +148,8 @@ const marketDecoder = getStructDecoder([
   ["paused", u8],
   ["dexQuoteLive", u8],
   ["usdySwapSlipBps", u8],
-  ["reserved", fixDecoderSize(getBytesDecoder(), 4)]
+  ["rwaDecimals", u8],
+  ["reserved", fixDecoderSize(getBytesDecoder(), 3)]
 ])
 
 /** Decodes the zero-copy Anchor v2 `Market` account (8-byte discriminator + payload). */
@@ -195,7 +197,6 @@ const amountArgs = getStructEncoder([["amount", getU64Encoder()]])
 
 /** `ErrorCode` messages from `apps/program/src/error.rs`, in order (Anchor numbers them from 6000). */
 const PROGRAM_ERRORS = [
-  "Custom error",
   "This wallet is not allowed to do that",
   "Amount must be greater than zero",
   "The oracle price is invalid",
@@ -214,7 +215,8 @@ const PROGRAM_ERRORS = [
   "Unknown tranche",
   "An account does not match this market",
   "Trading is already enabled",
-  "The price moved too far while you were signing; try again"
+  "The price moved too far while you were signing; try again",
+  "That account is not the program's ProgramData"
 ]
 
 /** Turns a failed preflight into a sentence a trader can act on. */
@@ -237,7 +239,7 @@ function explainSendError(err: unknown): string {
 /** A connection to the cluster the markets live on, signing as the keeper. */
 export interface Chain {
   readonly rpcUrl: string
-  /** "devnet", "localnet" or "custom", for display and explorer links. */
+  /** "devnet", "localnet", "mainnet-fork" or "custom", for display and explorer links. */
   readonly cluster: string
   readonly keeperAddress: Address
   /** Signs and confirms a transaction paid for by the keeper. */
@@ -247,7 +249,10 @@ export interface Chain {
   /** Token amounts (raw units) held by each token account; 0 where it does not exist. */
   tokenAmounts(tokenAccounts: Address[]): Promise<bigint[]>
   solBalance(owner: Address): Promise<bigint>
-  /** Tops a wallet up with fee SOL when it is nearly empty and mints it `usdcAmount` fake USDC. */
+  /**
+   * Tops a wallet up with fee SOL when it is nearly empty and gives it `usdcAmount` test USDC:
+   * minted on a test cluster, set with a cheatcode on a mainnet fork (real USDC cannot be minted).
+   */
   faucet(wallet: Address, usdcMint: Address, usdcAmount: bigint): Promise<string>
   /** An unsigned, base64 transaction paid for by `wallet` that makes its token accounts and trades. */
   buildTrade(input: BuildTradeInput): Promise<string>
@@ -265,7 +270,6 @@ export interface BuildTradeInput {
   minOut: bigint
 }
 
-const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 const FEE_TOP_UP_LAMPORTS = 20_000_000n
 const FEE_TOP_UP_BELOW_LAMPORTS = 10_000_000n
 const base64 = getBase64Encoder()
@@ -279,21 +283,25 @@ export async function tryCreateChain(): Promise<Chain | undefined> {
   const rpcUrl = process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899"
   const wsUrl = process.env.SOLANA_WS_URL ?? rpcUrl.replace(/^http/, "ws").replace(":8899", ":8900")
   const host = new URL(rpcUrl).hostname
-  const cluster = host.includes("devnet")
-    ? "devnet"
-    : host === "127.0.0.1" || host === "localhost"
-      ? "localnet"
-      : "custom"
   const rpc = createSolanaRpc(rpcUrl)
   const confirm = sendAndConfirmTransactionFactory({
     rpc,
     rpcSubscriptions: createSolanaRpcSubscriptions(wsUrl)
   })
-  // The keeper sets prices and mints fake USDC: it must never run against mainnet.
-  if ((await rpc.getGenesisHash().send()) === MAINNET_GENESIS) {
+  // The keeper sets prices and hands out test USDC: it must never run against mainnet. A Surfpool
+  // fork of mainnet reports mainnet's genesis hash too, but answers Surfpool's own RPC methods.
+  const fork = (await rpc.getGenesisHash().send()) === MAINNET_GENESIS
+  if (fork && !(await isSurfnet(rpcUrl))) {
     console.warn("KEEPER key ignored: SOLANA_RPC_URL points at mainnet. Running paper markets.")
     return undefined
   }
+  const cluster = fork
+    ? "mainnet-fork"
+    : host.includes("devnet")
+      ? "devnet"
+      : host === "127.0.0.1" || host === "localhost"
+        ? "localnet"
+        : "custom"
 
   const rawKey = keeperKeyJson
     ? (JSON.parse(keeperKeyJson) as number[])
@@ -340,6 +348,15 @@ export async function tryCreateChain(): Promise<Chain | undefined> {
     async faucet(wallet, usdcMint, usdcAmount) {
       const ata = await ataOf(wallet, usdcMint)
       const lamports = (await rpc.getBalance(wallet, { commitment: "confirmed" }).send()).value
+      if (fork) {
+        if (lamports < FEE_TOP_UP_BELOW_LAMPORTS) {
+          await setLamports(rpcUrl, wallet, lamports + FEE_TOP_UP_LAMPORTS)
+        }
+        const [data] = await accountData([ata])
+        const held = data && data.length >= 72 ? u64.decode(data, 64) : 0n
+        await setTokenBalance(rpcUrl, wallet, usdcMint, held + usdcAmount)
+        return "surfnet-cheatcode"
+      }
       return send([
         ...(lamports < FEE_TOP_UP_BELOW_LAMPORTS
           ? [transferSolIx(keeper, wallet, FEE_TOP_UP_LAMPORTS)]

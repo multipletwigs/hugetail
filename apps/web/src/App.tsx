@@ -507,7 +507,9 @@ export default function App() {
         explorerUrl: (signature) =>
           chain.cluster === "devnet"
             ? `https://explorer.solana.com/tx/${signature}?cluster=devnet`
-            : null,
+            : chain.rpcUrl
+              ? `https://explorer.solana.com/tx/${signature}?cluster=custom&customUrl=${encodeURIComponent(chain.rpcUrl)}`
+              : null,
       }
     : {
         cashUsd: account.cashUsd,
