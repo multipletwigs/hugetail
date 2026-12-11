@@ -6,7 +6,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "MARKET_CONFIGS=${MARKET_CONFIGS:-apps/program/scripts/markets/nvdax.json,apps/program/scripts/markets/aaplx.json,apps/program/scripts/markets/tslax.json} pnpm -r --parallel --stream dev",
+    "dev": "node scripts/dev.mjs",
+    "dev:paper": "MARKET_CONFIGS=${MARKET_CONFIGS:-apps/program/scripts/markets/nvdax.json,apps/program/scripts/markets/aaplx.json,apps/program/scripts/markets/tslax.json} pnpm -r --parallel --stream dev",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",

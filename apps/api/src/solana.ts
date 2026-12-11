@@ -40,6 +40,7 @@ import {
 } from "@solana/kit"
 import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
+import { resolve } from "node:path"
 import type { MarketState } from "./engine.ts"
 import {
   PROGRAM_ID,
@@ -275,6 +276,14 @@ const FEE_TOP_UP_BELOW_LAMPORTS = 10_000_000n
 const base64 = getBase64Encoder()
 
 /** Connects as the keeper when `KEEPER_KEYPAIR_PATH` or `KEEPER_SECRET_KEY_JSON` is set. */
+/**
+ * The keeper key file. `pnpm -r` runs the API from apps/api, so a relative path is read from the
+ * repository root, where the README's commands and the root .env are written from.
+ */
+function keeperKeyFile(path: string): string {
+  return resolve(import.meta.dirname, "../../..", path.replace(/^~/, homedir()))
+}
+
 export async function tryCreateChain(): Promise<Chain | undefined> {
   const keeperKeyPath = process.env.KEEPER_KEYPAIR_PATH
   const keeperKeyJson = process.env.KEEPER_SECRET_KEY_JSON
@@ -305,7 +314,7 @@ export async function tryCreateChain(): Promise<Chain | undefined> {
 
   const rawKey = keeperKeyJson
     ? (JSON.parse(keeperKeyJson) as number[])
-    : (JSON.parse(await readFile(keeperKeyPath!.replace(/^~/, homedir()), "utf8")) as number[])
+    : (JSON.parse(await readFile(keeperKeyFile(keeperKeyPath!), "utf8")) as number[])
   const keeper: KeyPairSigner = await createKeyPairSignerFromBytes(Uint8Array.from(rawKey))
 
   async function send(instructions: Instruction[]): Promise<string> {

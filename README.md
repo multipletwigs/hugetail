@@ -4,14 +4,23 @@ Hugetail contains a React paper-trading app in `apps/web`, an Effect HTTP server
 
 ## Local development
 
-From the repository root, use Node 24 or later and the pnpm version pinned in `package.json`.
+You need Node 24 or later, the pnpm version pinned in `package.json`, and the program toolchain: Rustup, the Agave 4.4.2 tools (`solana`, `cargo-build-sbf`), Anchor v2 (`anchor`) and the [Surfpool CLI](https://docs.surfpool.run) (`curl -sL https://run.surfpool.run/ | bash`). From the repository root:
 
 ```sh
+cp .env.example .env    # then fill in the keys you have; all are optional
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open the local URL printed by Vite. You start with $100,000 of paper cash and can buy or sell each market's long and short tokens and mint or redeem htUSD and mUSDC. The chart streams the Jupiter DEX price: it loads the range's history up to now and then follows the live feed.
+`pnpm dev` sets up everything on your machine:
+
+1. Starts a Surfpool mainnet fork on `http://127.0.0.1:8899`, or reuses one already running. Its log goes to `apps/program/.surfpool/fork.log`.
+2. Builds the program, deploys it to the fork and launches the NVDAx, AAPLx and TSLAx markets (`MARKET_CONFIGS` picks others). The first run creates the local authority and keeper key, `apps/program/.keys/fork-authority.json`.
+3. Runs the API, with that key as keeper, and the web app.
+
+Ctrl+C stops all of it, the fork included, and the fork's state goes with it; the next run launches the markets again. Open the local URL printed by Vite, connect a wallet and use the faucet for USDC. The chart streams the Jupiter DEX price: it loads the range's history up to now and then follows the live feed.
+
+`pnpm dev:paper` runs the API and web app alone, with paper markets in memory and no chain: you start with $100,000 of paper cash and can buy or sell each market's long and short tokens and mint or redeem htUSD and mUSDC.
 
 Vite proxies `/api` to the Effect server on `127.0.0.1:3001`. The server exposes `GET /api/state` and `GET /api/stream` (every market plus the paper account, the latter as server-sent events), `GET /api/history`, `POST /api/trade`, `POST /api/account/reset`, `POST /api/shock`, `GET /api/health` and `GET /api/slot`, plus the wallet-trading routes described below. The paper account lives in the API process's memory and resets when it restarts. Set `COINGECKO_API_KEY` in the root `.env` to use CoinGecko Pro, and `SOLANA_RPC_URL` to use another devnet RPC endpoint.
 
@@ -61,6 +70,8 @@ To try it without a cluster, `pnpm --filter @hugetail/program market:launch:surf
 ## Run the markets on a Surfpool mainnet fork
 
 A mainnet fork runs a local validator that copies accounts from mainnet the first time a transaction touches them; every write stays local. The markets then settle in real mainnet USDC, and the API's faucet funds wallets with Surfpool cheatcodes instead of minting. It needs the [Surfpool CLI](https://docs.surfpool.run) (`curl -sL https://run.surfpool.run/ | bash`) and, to avoid the public endpoint's rate limits, a keyed `MAINNET_RPC_URL` in the root `.env`.
+
+`pnpm dev` does all of this for you. To run the steps by hand, for example to keep the fork running across app restarts:
 
 ```sh
 pnpm fork                                                   # fork on http://127.0.0.1:8899; leave it running
