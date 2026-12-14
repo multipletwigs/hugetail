@@ -39,15 +39,20 @@ function dayChange(m: Market, series: number[] | undefined) {
   return ((displayPrice(m) - open) / open) * 100;
 }
 
+/** The Mirror logo: a long (up) and a short (down) triangle splitting one square, then the wordmark. */
 function Logo() {
   return (
-    <div className="flex items-center gap-2">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
-        <rect x="1" y="9" width="3" height="6" className="fill-up" />
-        <rect x="6.5" y="5" width="3" height="10" className="fill-accent" />
-        <rect x="12" y="1" width="3" height="14" className="fill-down" />
+    <div className="flex items-center gap-2" role="img" aria-label="Hugetail">
+      <svg width="17" height="17" viewBox="0 0 44 44" aria-hidden>
+        <path d="M2 42 L22 2 L22 42 Z" className="fill-up" />
+        <path d="M24 2 L42 2 L24 42 Z" className="fill-down" />
       </svg>
-      <span className="text-[13px] font-bold tracking-[0.18em]">HUGETAIL</span>
+      <span
+        aria-hidden
+        className="font-display text-[19px] leading-none font-medium tracking-[-0.035em]"
+      >
+        huge<span className="text-muted">tail</span>
+      </span>
     </div>
   );
 }
