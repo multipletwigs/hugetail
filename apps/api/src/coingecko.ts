@@ -500,7 +500,53 @@ export async function fetchTopPool(mint: string): Promise<string | undefined> {
   return best?.address
 }
 
-const poolHistoryCache = new Map<string, { at: number; points: PricePoint[] }>()
+/** One OHLC candle, stamped at its open (unix seconds). */
+export interface Candle {
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+}
+
+const poolCandleCache = new Map<string, { at: number; candles: Candle[] }>()
+
+/** A DEX pool's OHLC candles in USD, oldest first, each stamped at its open. */
+export async function fetchPoolCandles(
+  pool: string,
+  timeframe: "minute" | "hour",
+  aggregate: number,
+  limit: number
+): Promise<Candle[]> {
+  const key = `${pool}:${timeframe}:${aggregate}:${limit}`
+  const hit = poolCandleCache.get(key)
+  if (hit && Date.now() - hit.at < 60_000) return hit.candles
+
+  const { base, headers } = onchainEndpoint()
+  const res = await fetch(
+    `${base}/networks/solana/pools/${pool}/ohlcv/${timeframe}?aggregate=${aggregate}&limit=${limit}&currency=usd`,
+    { headers, signal: AbortSignal.timeout(10_000) }
+  )
+  if (!res.ok) {
+    if (hit) return hit.candles
+    throw new Error(`CoinGecko pool history HTTP ${res.status}`)
+  }
+  const data = (await res.json()) as {
+    data?: { attributes?: { ohlcv_list?: number[][] } }
+  }
+  const candles = (data.data?.attributes?.ohlcv_list ?? [])
+    .map(([time, open, high, low, close]) => ({
+      time: time!,
+      open: open!,
+      high: high!,
+      low: low!,
+      close: close!
+    }))
+    .filter((c) => [c.open, c.high, c.low, c.close].every((v) => Number.isFinite(v) && v > 0))
+    .sort((a, b) => a.time - b.time)
+  poolCandleCache.set(key, { at: Date.now(), candles })
+  return candles
+}
 
 /** Closing prices of a DEX pool's candles, oldest first, each stamped at its candle's close. */
 export async function fetchPoolHistory(
@@ -509,27 +555,7 @@ export async function fetchPoolHistory(
   aggregate: number,
   limit: number
 ): Promise<PricePoint[]> {
-  const key = `${pool}:${timeframe}:${aggregate}:${limit}`
-  const hit = poolHistoryCache.get(key)
-  if (hit && Date.now() - hit.at < 60_000) return hit.points
-
-  const { base, headers } = onchainEndpoint()
-  const res = await fetch(
-    `${base}/networks/solana/pools/${pool}/ohlcv/${timeframe}?aggregate=${aggregate}&limit=${limit}&currency=usd`,
-    { headers, signal: AbortSignal.timeout(10_000) }
-  )
-  if (!res.ok) {
-    if (hit) return hit.points
-    throw new Error(`CoinGecko pool history HTTP ${res.status}`)
-  }
-  const data = (await res.json()) as {
-    data?: { attributes?: { ohlcv_list?: number[][] } }
-  }
   const candleSecs = (timeframe === "minute" ? 60 : 3_600) * aggregate
-  const points = (data.data?.attributes?.ohlcv_list ?? [])
-    .map((c) => ({ time: c[0]! + candleSecs, value: c[4]! }))
-    .filter((p) => Number.isFinite(p.value) && p.value > 0)
-    .sort((a, b) => a.time - b.time)
-  poolHistoryCache.set(key, { at: Date.now(), points })
-  return points
+  const candles = await fetchPoolCandles(pool, timeframe, aggregate, limit)
+  return candles.map((c) => ({ time: c.time + candleSecs, value: c.close }))
 }

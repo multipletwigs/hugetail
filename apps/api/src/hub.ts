@@ -1,6 +1,6 @@
 import { FeedSource } from "./coingecko.ts"
 import { PRICE_SCALE } from "./engine.ts"
-import { buildSeries, type RangeKey } from "./history.ts"
+import { buildCandles, buildSeries, type RangeKey } from "./history.ts"
 import { MarketKeeper, type MarketSnapshot, type Side, type Tranche } from "./keeper.ts"
 import type { MarketConfig } from "./marketConfig.ts"
 import { ataOf } from "./program.ts"
@@ -72,6 +72,13 @@ export class Hub {
     const keeper = this.keepers.get(id)
     if (!keeper) return undefined
     return buildSeries(keeper.cfg.coingeckoId, keeper.dexPool, range, keeper.recordedTicks())
+  }
+
+  /** OHLC candles for one market, or undefined for an unknown market. */
+  async candles(id: string, range: RangeKey) {
+    const keeper = this.keepers.get(id)
+    if (!keeper) return undefined
+    return buildCandles(keeper.cfg.coingeckoId, keeper.dexPool, range, keeper.recordedTicks())
   }
 
   subscribe(listener: (state: HubState) => void): () => void {

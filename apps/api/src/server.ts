@@ -120,6 +120,29 @@ const history = HttpRouter.add(
   }).pipe(Effect.catch((err) => HttpServerResponse.json({ error: errorMessage(err) }, { status: 502 })))
 )
 
+/**
+ * OHLC candles of a market's DEX price up to the live candle:
+ * `/api/candles?market=<id>&range=1h|1d|7d|30d`. The client folds the stream's ticks into the last one.
+ */
+const candles = HttpRouter.add(
+  "GET",
+  "/api/candles",
+  Effect.gen(function* () {
+    const req = yield* HttpServerRequest.HttpServerRequest
+    const params = new URL(req.url, "http://localhost").searchParams
+    const market = params.get("market") ?? ""
+    const range = params.get("range") ?? "1d"
+    if (!Object.hasOwn(RANGES, range)) {
+      return yield* HttpServerResponse.json({ error: "Unknown range" }, { status: 400 })
+    }
+    const series = yield* Effect.tryPromise(() => hub.candles(market, range as RangeKey))
+    if (!series) {
+      return yield* HttpServerResponse.json({ error: "Unknown market" }, { status: 400 })
+    }
+    return yield* HttpServerResponse.json({ market, range, ...series })
+  }).pipe(Effect.catch((err) => HttpServerResponse.json({ error: errorMessage(err) }, { status: 502 })))
+)
+
 const trade = HttpRouter.add(
   "POST",
   "/api/trade",
@@ -204,6 +227,7 @@ const routes = Layer.mergeAll(
   state,
   stream,
   history,
+  candles,
   trade,
   wallet,
   faucet,
