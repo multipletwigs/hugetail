@@ -22,6 +22,13 @@ export function WalletButton() {
   const disconnect = useDisconnect(client);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  // Closing from inside the menu hands focus back to the button, so keyboard users keep their place.
+  const closeMenu = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
 
   // Close the menu on a click outside it or on Escape.
   useEffect(() => {
@@ -30,7 +37,10 @@ export function WalletButton() {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -46,14 +56,15 @@ export function WalletButton() {
   return (
     <div ref={rootRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className={`rounded-lg px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+        className={`h-7 px-3 text-xs font-medium transition-colors ${
           address
-            ? "border border-border-low font-mono hover:bg-cream"
-            : "bg-foreground text-background hover:opacity-90"
+            ? "num border border-line-strong text-dim hover:bg-hover hover:text-fg"
+            : "bg-accent font-semibold text-bg hover:opacity-90"
         }`}
       >
         {address
@@ -65,22 +76,22 @@ export function WalletButton() {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-10 mt-2 w-60 rounded-xl border border-border-low bg-card p-2 text-sm shadow-lg"
+          className="absolute right-0 z-20 mt-1 w-64 border border-line-strong bg-raised p-1 text-xs shadow-2xl shadow-black/60"
         >
           {address ? (
             <>
-              <p className="px-2 py-1 text-xs text-muted">
+              <p className="label px-2 py-1.5">
                 {connected.wallet.name} · devnet
               </p>
-              <p className="break-all px-2 pb-2 font-mono text-xs">{address}</p>
+              <p className="num break-all px-2 pb-2 text-dim">{address}</p>
               <button
                 type="button"
                 role="menuitem"
                 onClick={() => {
                   void navigator.clipboard.writeText(address);
-                  setOpen(false);
+                  closeMenu();
                 }}
-                className="block w-full rounded-lg px-2 py-1.5 text-left transition hover:bg-cream cursor-pointer"
+                className="block w-full px-2 py-1.5 text-left transition-colors hover:bg-hover"
               >
                 Copy address
               </button>
@@ -89,18 +100,16 @@ export function WalletButton() {
                 role="menuitem"
                 onClick={() => {
                   disconnect.dispatch();
-                  setOpen(false);
+                  closeMenu();
                 }}
-                className="block w-full rounded-lg px-2 py-1.5 text-left transition hover:bg-cream cursor-pointer"
+                className="block w-full px-2 py-1.5 text-left transition-colors hover:bg-hover"
               >
                 Disconnect
               </button>
             </>
           ) : (
             <>
-              <p className="px-2 py-1 text-xs text-muted">
-                Connect a devnet wallet
-              </p>
+              <p className="label px-2 py-1.5">Connect a devnet wallet</p>
               {wallets.length === 0 && (
                 <p className="px-2 py-1.5 text-muted">
                   No Solana wallet found in this browser.
@@ -114,12 +123,12 @@ export function WalletButton() {
                   disabled={status !== "disconnected"}
                   onClick={() => {
                     connect.dispatch(wallet);
-                    setOpen(false);
+                    closeMenu();
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-cream cursor-pointer disabled:cursor-default disabled:opacity-50"
+                  className="flex w-full items-center gap-2 px-2 py-1.5 text-left transition-colors hover:bg-hover disabled:opacity-50"
                 >
                   {wallet.icon && (
-                    <img src={wallet.icon} alt="" className="h-5 w-5 rounded" />
+                    <img src={wallet.icon} alt="" className="h-4 w-4" />
                   )}
                   {wallet.name}
                 </button>
@@ -127,7 +136,7 @@ export function WalletButton() {
             </>
           )}
           {failed && (
-            <p className="px-2 py-1.5 text-xs text-red-500">
+            <p className="px-2 py-1.5 text-down">
               Wallet request failed. Try again.
             </p>
           )}

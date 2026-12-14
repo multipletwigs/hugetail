@@ -5,6 +5,13 @@
     <title>Hugetail</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script>
+      // Apply the saved theme before the first paint, so a dark-theme user never sees a white flash.
+      try {
+        if (localStorage.getItem("hugetail.theme") === "dark")
+          document.documentElement.dataset.theme = "dark";
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
