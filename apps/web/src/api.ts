@@ -25,6 +25,22 @@ export interface ChartSeries {
   points: SeriesPoint[];
 }
 
+export interface Candle {
+  /** Unix seconds at the candle's open. */
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  /** Oracle price at the candle's close. */
+  oracle?: number;
+}
+
+export interface CandleSeries {
+  candleSecs: number;
+  candles: Candle[];
+}
+
 export interface KeeperEvent {
   id: string;
   ts: number;
@@ -183,6 +199,19 @@ export async function fetchHistory(
     { signal }
   );
   return parse<ChartSeries>(res);
+}
+
+/** OHLC candles of the DEX price for a market, up to the live candle. */
+export async function fetchCandles(
+  market: string,
+  range: ChartRange,
+  signal?: AbortSignal
+): Promise<CandleSeries> {
+  const res = await fetch(
+    `/api/candles?market=${encodeURIComponent(market)}&range=${range}`,
+    { signal }
+  );
+  return parse<CandleSeries>(res);
 }
 
 /** A buy spends `amount` USD; a sell burns `amount` shares. */
