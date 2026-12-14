@@ -33,7 +33,7 @@ function ButtonLink({
       href={href}
       className={`inline-flex h-11 items-center px-5 text-[15px] font-medium transition-colors ${
         primary
-          ? "bg-fg text-panel hover:opacity-85"
+          ? "bg-info text-panel hover:opacity-90"
           : "border border-line-strong text-fg hover:bg-hover"
       }`}
     >
@@ -210,21 +210,27 @@ export default function Landing() {
             aria-label="Primary"
             className="flex items-center gap-7 text-[14px]"
           >
-            <a href="#how" className="hidden text-dim hover:text-fg sm:inline">
+            <a
+              href="#how"
+              className="hidden text-dim hover:text-info sm:inline"
+            >
               How it works
             </a>
             <a
               href="#tranches"
-              className="hidden text-dim hover:text-fg sm:inline"
+              className="hidden text-dim hover:text-info sm:inline"
             >
               Tranches
             </a>
-            <a href="#risk" className="hidden text-dim hover:text-fg sm:inline">
+            <a
+              href="#risk"
+              className="hidden text-dim hover:text-info sm:inline"
+            >
               Risk
             </a>
             <a
               href={APP_URL}
-              className="inline-flex h-9 items-center bg-fg px-4 font-medium text-panel hover:opacity-85"
+              className="inline-flex h-9 items-center bg-info px-4 font-medium text-panel hover:opacity-90"
             >
               Launch app
             </a>
@@ -233,10 +239,11 @@ export default function Landing() {
       </header>
 
       <main>
-        <section className="pt-24 pb-20">
+        <section className="bg-info/[0.06] pt-24 pb-20">
           <Container>
             <h1 className="font-display max-w-3xl text-[44px] leading-[1.08] font-medium tracking-[-0.03em] sm:text-[60px]">
-              Leveraged stock exposure, without margin calls.
+              Leveraged stock exposure,{" "}
+              <span className="text-info">without margin calls.</span>
             </h1>
             <p className="mt-6 max-w-2xl text-[19px] leading-relaxed text-dim">
               Hugetail turns a tokenized stock on Solana into four tokens: a
@@ -273,7 +280,9 @@ export default function Landing() {
           <ol className="grid gap-10 md:grid-cols-3">
             {STEPS.map((s, i) => (
               <li key={s.title}>
-                <span className="num text-[13px] text-muted">0{i + 1}</span>
+                <span className="num text-[13px] font-medium text-info">
+                  0{i + 1}
+                </span>
                 <h3 className="mt-2 text-[18px] font-medium">{s.title}</h3>
                 <p className="mt-2 text-[15px] leading-relaxed text-dim">
                   {s.body}
@@ -351,7 +360,7 @@ export default function Landing() {
           </dl>
         </Section>
 
-        <section className="border-t py-20">
+        <section className="border-t bg-info/[0.06] py-20">
           <Container className="flex flex-wrap items-center justify-between gap-6">
             <div>
               <h2 className="font-display text-[28px] font-medium tracking-[-0.02em]">
