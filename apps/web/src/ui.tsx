@@ -264,3 +264,32 @@ export function Meter({ pct, warnAt = 80 }: { pct: number; warnAt?: number }) {
     </div>
   );
 }
+
+/** The Mirror logo: a long (up) and a short (down) triangle splitting one square, then the wordmark. */
+export function Logo({ size = 19 }: { size?: number }) {
+  return (
+    <div
+      className="flex items-center"
+      style={{ gap: size * 0.42 }}
+      role="img"
+      aria-label="Hugetail"
+    >
+      <svg
+        width={size * 0.9}
+        height={size * 0.9}
+        viewBox="0 0 44 44"
+        aria-hidden
+      >
+        <path d="M2 42 L22 2 L22 42 Z" className="fill-up" />
+        <path d="M24 2 L42 2 L24 42 Z" className="fill-down" />
+      </svg>
+      <span
+        aria-hidden
+        className="font-display leading-none font-medium tracking-[-0.035em]"
+        style={{ fontSize: size }}
+      >
+        huge<span className="text-muted">tail</span>
+      </span>
+    </div>
+  );
+}

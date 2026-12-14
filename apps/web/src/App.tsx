@@ -28,7 +28,7 @@ import {
 } from "./panels";
 import { PriceChart } from "./PriceChart";
 import { displayPrice, type TradingAccount } from "./trading";
-import { Sparkline, Tag, Ticking } from "./ui";
+import { Logo, Sparkline, Tag, Ticking } from "./ui";
 import { useWalletAccount } from "./useWalletAccount";
 import { WalletButton } from "./WalletButton";
 
@@ -37,24 +37,6 @@ function dayChange(m: Market, series: number[] | undefined) {
   const open = series?.[0];
   if (!open) return null;
   return ((displayPrice(m) - open) / open) * 100;
-}
-
-/** The Mirror logo: a long (up) and a short (down) triangle splitting one square, then the wordmark. */
-function Logo() {
-  return (
-    <div className="flex items-center gap-2" role="img" aria-label="Hugetail">
-      <svg width="17" height="17" viewBox="0 0 44 44" aria-hidden>
-        <path d="M2 42 L22 2 L22 42 Z" className="fill-up" />
-        <path d="M24 2 L42 2 L24 42 Z" className="fill-down" />
-      </svg>
-      <span
-        aria-hidden
-        className="font-display text-[19px] leading-none font-medium tracking-[-0.035em]"
-      >
-        huge<span className="text-muted">tail</span>
-      </span>
-    </div>
-  );
 }
 
 function HeaderStat({
