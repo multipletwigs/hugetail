@@ -47,7 +47,7 @@ function Stat({
 }) {
   return (
     <div className="min-w-0">
-      <dt className="flex items-center gap-1.5 text-[12px] text-muted sm:text-[13px]">
+      <dt className="flex h-5 items-center gap-1.5 text-[12px] text-muted sm:text-[13px]">
         <span className={`h-0.5 w-3 shrink-0 ${swatch}`} aria-hidden />
         {label}
       </dt>
