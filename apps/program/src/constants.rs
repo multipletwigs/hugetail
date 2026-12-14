@@ -65,14 +65,14 @@ pub const DEFAULT_CARRY_RATE_BPS: u64 = 5_000;
 /// at 2.0% T-bill yield -> ~4.9% APR to Mezz, ~1.75% to Seniors, +1.05% net carry to Short Juniors (never negative!).
 pub const DEFAULT_MEZZ_YIELD_BPS: u64 = 3_500;
 
-/// Floor fee paid directly to Long Pool on Internal USDC Settlement (75 bps; scales up to live Jupiter impact).
+/// Floor fee paid directly to Long Pool on Internal USDC Settlement (75 bps; scales up to the live DEX impact estimate).
 pub const DEFAULT_INTERNAL_SETTLE_FEE_BPS: u64 = 75;
 
 /// Live DEX impact threshold above which keeper routes Stage-1 covers to Internal Settlement instead of DEX (200 bps).
-/// Keeps routine Stage-1 covers (~50-125 bps on Jupiter) on the DEX so Long Pool stays in spot stock!
+/// Keeps routine Stage-1 covers (~50-125 bps on the DEX) on the DEX so Long Pool stays in spot stock!
 pub const DEX_STRESS_IMPACT_BPS: u64 = 200;
 
-/// Default USDY <-> USDC swap slippage bps (updated live from Jupiter USDY->USDC quote).
+/// Default USDY <-> USDC swap slippage bps (the keeper keeps this default: CoinGecko has no USDY swap quote).
 pub const DEFAULT_USDY_SWAP_SLIP_BPS: u8 = 10;
 
 /// Max allowed oracle vs live DEX price deviation for discretionary Stage-1 Internal Settlement (100 bps).
@@ -82,7 +82,7 @@ pub const DEFAULT_MAX_ORACLE_DEV_BPS: u64 = 100;
 /// Max elapsed seconds credited in a single `accrue_carry` call (7 days) to prevent lump-sum accrual spikes.
 pub const MAX_ACCRUAL_ELAPSED_SECS: u128 = 7 * 86_400;
 
-/// Default liquidity-matched caps (dynamically updated on-chain via `update_caps` from live Jupiter Q_max(1%) depth):
+/// Default liquidity-matched caps (dynamically updated on-chain via `update_caps` from the live Q_max(1%) depth estimate):
 /// Formula with 0.5x CLMM crash haircut:
 ///   safe_trade = 0.50 * Q_max(1%)
 ///   max_long_tvl = safe_trade / 0.30   (~1.67 * Q_max(1%))

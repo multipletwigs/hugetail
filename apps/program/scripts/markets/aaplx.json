@@ -6,6 +6,12 @@
     "mint": "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
     "decimals": 8
   },
+  "depth": {
+    "impact1kBps": 20,
+    "impact50kBps": 105,
+    "reserveUsd": 465278,
+    "measuredAt": "2026-12-14"
+  },
   "tokens": {
     "rwa": {
       "symbol": "fAAPL",
@@ -26,7 +32,7 @@
     "deskRwaReserve": 500,
     "deskUsdcReserve": 500000,
     "ewmaVarE12": 97947013,
-    "dexImpactBps": 127,
+    "dexImpactBps": 105,
     "fakeRwaSupply": 1000,
     "fakeUsdcSupply": 500000
   }

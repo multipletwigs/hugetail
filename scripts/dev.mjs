@@ -25,7 +25,7 @@ if (existsSync(envFile)) {
   process.loadEnvFile(envFile);
 } else {
   console.warn(
-    "No .env found: using CoinGecko's public API, keyless Jupiter and the public mainnet RPC, which\n" +
+    "No .env found: using CoinGecko's public API and the public mainnet RPC, which\n" +
       "rate-limits hard. Copy .env.example to .env and fill in the keys you have.\n",
   );
 }

@@ -162,7 +162,7 @@ export class MarketKeeper {
     keeper.recordTick(feed, toNum(market.oraclePriceE6), toNum(market.dexPriceE6))
     keeper.pushEvent({
       kind: "publish_price",
-      summary: `Live boot (${feed.source}): ${cfg.symbol} $${feed.rwaUsd.toFixed(2)}, Jupiter mid $${feed.dexPriceUsd.toFixed(2)} (${feed.dexImpactBps} bps $50k impact), 30d vol ${volSeed.annVolPct}%`
+      summary: `Live boot (${feed.source}): ${cfg.symbol} $${feed.rwaUsd.toFixed(2)}, DEX mid $${feed.dexPriceUsd.toFixed(2)} (${feed.dexImpactBps} bps $50k impact), 30d vol ${volSeed.annVolPct}%`
     })
     return keeper
   }
@@ -214,7 +214,7 @@ export class MarketKeeper {
         this.pushEvent({
           kind: "publish_price",
           txSignature: sig,
-          summary: `Published ${this.cfg.symbol} $${shockedUsd.toFixed(2)} · Jupiter $${shockedDexUsd.toFixed(2)} (${feed.dexImpactBps} bps)`
+          summary: `Published ${this.cfg.symbol} $${shockedUsd.toFixed(2)} · DEX $${shockedDexUsd.toFixed(2)} (${feed.dexImpactBps} bps)`
         })
       }
       this.market = await this.bridge.fetchMarket()

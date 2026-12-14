@@ -15,8 +15,14 @@ export interface MarketConfig {
   name: string
   /** CoinGecko coin id used for the spot price and the 30-day volatility seed. */
   coingeckoId: string
-  /** Mainnet mint quoted against USDC on Jupiter for the DEX price and depth. */
+  /** Mainnet mint whose CoinGecko on-chain price and pool liquidity give the DEX price and depth. */
   dex: { mint: string; decimals: number }
+  /**
+   * Depth anchor: the price impact of a $1k and a $50k buy, measured once, and the total pool
+   * liquidity at that time. The keeper scales it with live CoinGecko liquidity. Without it, the
+   * keeper uses a conservative estimate from liquidity alone.
+   */
+  depth?: { impact1kBps: number; impact50kBps: number; reserveUsd: number; measuredAt?: string }
   tokens: { rwa: TokenLabel; long: TokenLabel; short: TokenLabel }
   /** Address of the deployed `Market` account. When set (with a keeper key), the keeper drives it on-chain. */
   marketAddress?: string
@@ -87,6 +93,16 @@ function loadMarketConfig(path: string): MarketConfig {
     name: str(path, "name", cfg.name),
     coingeckoId: str(path, "coingeckoId", cfg.coingeckoId),
     dex: { mint: str(path, "dex.mint", cfg.dex?.mint), decimals },
+    depth:
+      cfg.depth === undefined
+        ? undefined
+        : {
+            impact1kBps: num(path, "depth.impact1kBps", cfg.depth.impact1kBps),
+            impact50kBps: num(path, "depth.impact50kBps", cfg.depth.impact50kBps),
+            reserveUsd:
+              num(path, "depth.reserveUsd", cfg.depth.reserveUsd) || fail(path, "depth.reserveUsd"),
+            measuredAt: typeof cfg.depth.measuredAt === "string" ? cfg.depth.measuredAt : undefined
+          },
     tokens: {
       rwa: label(path, "tokens.rwa", cfg.tokens?.rwa),
       long: label(path, "tokens.long", cfg.tokens?.long),

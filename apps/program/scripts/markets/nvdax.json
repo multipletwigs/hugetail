@@ -6,6 +6,12 @@
     "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
     "decimals": 8
   },
+  "depth": {
+    "impact1kBps": 5,
+    "impact50kBps": 17,
+    "reserveUsd": 3838604,
+    "measuredAt": "2026-12-14"
+  },
   "tokens": {
     "rwa": {
       "symbol": "fNVDA",
@@ -26,7 +32,7 @@
     "deskRwaReserve": 500,
     "deskUsdcReserve": 500000,
     "ewmaVarE12": 3087210506,
-    "dexImpactBps": 127,
+    "dexImpactBps": 17,
     "fakeRwaSupply": 1000,
     "fakeUsdcSupply": 500000
   }

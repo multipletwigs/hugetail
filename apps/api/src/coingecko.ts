@@ -21,12 +21,12 @@ export interface LiveMarketFeeds {
   usdySwapSlipBps: number
   oracleVsDexSpreadBps: number
   dynamicCaps: DynamicLiquidityCaps
-  source: "coingecko-pro+jupiter" | "coingecko-public+jupiter" | "cached-live"
+  source: "coingecko-pro" | "coingecko-public" | "cached-live"
   fetchedAt: number
 }
 
 /**
- * Dynamically computes safe pool caps directly from live Jupiter depth:
+ * Dynamically computes safe pool caps from the live depth estimate (see estimateImpactBps):
  *  - Interpolates Q_max(1%) = largest single swap with <= 100 bps impact
  *  - Applies a 0.50x CLMM crash haircut (assumes 50% of CLMM ticks go out-of-range in a gap)
  *  - Max Long TVL = safeTrade / 0.30 (covers a -15% crash rebalance at 150% CR)
@@ -63,10 +63,6 @@ export function computeDynamicCapsFromDepth(
   }
 }
 
-const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
-const USDY_MINT = "A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6"
-
-
 function toE6(v: number): bigint {
   return BigInt(Math.max(1, Math.round(v * 1_000_000)))
 }
@@ -87,144 +83,103 @@ function cgEndpoint(): { base: string; headers: Record<string, string>; isPro: b
   }
 }
 
-/** Earliest time the next Jupiter request may start; requests take turns through this. */
-let nextJupiterSlot = 0
-
-/**
- * A Jupiter API request: the keyed endpoint when JUPITER_API_KEY is set, otherwise the keyless one.
- * Both rate-limit per key (a free key allows about 10 requests per 10 seconds), so every request
- * waits its turn at JUPITER_RPS requests a second (default 1). The timeout starts once the request
- * is sent, so time spent queued does not count against it.
- */
-async function jupiter(path: string, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
-  const gapMs = 1000 / Math.max(0.1, Number(process.env.JUPITER_RPS ?? "1"))
-  const startAt = Math.max(Date.now(), nextJupiterSlot)
-  nextJupiterSlot = startAt + gapMs
-  if (startAt > Date.now()) await new Promise((r) => setTimeout(r, startAt - Date.now()))
-  signal?.throwIfAborted()
-  const key = process.env.JUPITER_API_KEY?.trim()
-  const timeout = AbortSignal.timeout(timeoutMs)
-  return fetch(`${key ? "https://api.jup.ag" : "https://lite-api.jup.ag"}${path}`, {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: key ? { "x-api-key": key } : {}
-  })
-}
-
-async function fetchJupiterRwaMetrics(
-  dex: MarketConfig["dex"],
-  fallbackSpotUsd: number,
-  usdySpotUsd: number,
-  signal?: AbortSignal
-): Promise<{
-  dexMidUsd: number
-  impact1kBps: number
-  impact50kBps: number
-  usdySwapSlipBps: number
-  dexQuoteLive: boolean
-}> {
-  const usdy50kRaw = Math.round((50_000 / Math.max(0.5, usdySpotUsd)) * 1e6)
-  const [buy1kRes, sell1kRes, buy50kRes, usdy50kRes] = await Promise.all([
-    jupiter(
-      `/swap/v1/quote?inputMint=${USDC_MINT}&outputMint=${dex.mint}&amount=1000000000&slippageBps=500`,
-      8_000,
-      signal
-    ),
-    jupiter(
-      `/swap/v1/quote?inputMint=${dex.mint}&outputMint=${USDC_MINT}&amount=${Math.round((1000 / fallbackSpotUsd) * 10 ** dex.decimals)}&slippageBps=500`,
-      8_000,
-      signal
-    ),
-    jupiter(
-      `/swap/v1/quote?inputMint=${USDC_MINT}&outputMint=${dex.mint}&amount=50000000000&slippageBps=500`,
-      8_000,
-      signal
-    ),
-    jupiter(
-      `/swap/v1/quote?inputMint=${USDY_MINT}&outputMint=${USDC_MINT}&amount=${usdy50kRaw}&slippageBps=500`,
-      8_000,
-      signal
-    )
-  ])
-
-  let dexMidUsd = 0
-  let dexQuoteLive = false
-  let impact1kBps = 22
-  if (buy1kRes.ok && sell1kRes.ok) {
-    const b = (await buy1kRes.json()) as { outAmount: string; priceImpactPct?: string }
-    const s = (await sell1kRes.json()) as { outAmount: string }
-    const buyPx = 1000 / (Number(b.outAmount) / 10 ** dex.decimals)
-    const sellPx = Number(s.outAmount) / 1e6 / (1000 / fallbackSpotUsd)
-    if (Number.isFinite(buyPx) && Number.isFinite(sellPx) && buyPx > 0 && sellPx > 0) {
-      dexMidUsd = 0.5 * (buyPx + sellPx)
-      dexQuoteLive = true
-    }
-    const p1k = Number(b.priceImpactPct ?? "0")
-    if (Number.isFinite(p1k) && p1k > 0) {
-      impact1kBps = Math.max(5, Math.round(p1k * 10_000))
-    }
-  }
-
-  let impact50kBps = 125
-  if (!buy50kRes.ok) {
-    console.warn(`Jupiter $50k quote for ${dex.mint} failed (HTTP ${buy50kRes.status}); using 125 bps`)
-  } else {
-    const q50 = (await buy50kRes.json()) as { priceImpactPct?: string }
-    const pct = Number(q50.priceImpactPct ?? "0")
-    if (Number.isFinite(pct) && pct > 0) {
-      impact50kBps = Math.max(10, Math.round(pct * 10_000))
-    }
-  }
-
-  let usdySwapSlipBps = 10
-  if (usdy50kRes.ok) {
-    const qu = (await usdy50kRes.json()) as { priceImpactPct?: string }
-    const pct = Number(qu.priceImpactPct ?? "0")
-    if (Number.isFinite(pct) && pct >= 0) {
-      usdySwapSlipBps = Math.max(1, Math.min(250, Math.ceil(pct * 10_000)))
-    }
-  }
-
-  return { dexMidUsd, impact1kBps, impact50kBps, usdySwapSlipBps, dexQuoteLive }
-}
-
-interface DexMetrics {
-  dexMidUsd: number
-  impact1kBps: number
-  impact50kBps: number
-  usdySwapSlipBps: number
-  dexQuoteLive: boolean
-  fetchedAt: number
-}
-
-/** A DEX price or depth quote older than this no longer counts as live. */
+/** A DEX price older than this no longer counts as live. */
 const DEX_QUOTE_MAX_AGE_MS = 60_000
 /** CoinGecko refreshes spot prices a few times a minute, so asking more often gains nothing. */
 const SPOT_MAX_AGE_MS = 10_000
-/** Depth quotes cost four Jupiter requests, so one market is re-quoted every this many polls. */
-const DEPTH_EVERY_POLLS = 6
+/**
+ * CoinGecko refreshes on-chain prices every few seconds, so the DEX price is re-read at most this
+ * often. The public endpoint allows about 30 requests a minute, so it is read less often there.
+ */
+const DEX_PRICE_MAX_AGE_MS = process.env.COINGECKO_API_KEY?.trim() ? 4_000 : 15_000
+/**
+ * USDY <-> USDC swap slippage. CoinGecko has no swap quote and USDY's DEX pools do not show its
+ * issuer redemptions, so this stays at the program's default (DEFAULT_USDY_SWAP_SLIP_BPS).
+ */
+const USDY_SWAP_SLIP_BPS = 10
+/** Deeper liquidity can lower the depth anchor's impact at most this much (2 = half). */
+const MAX_DEPTH_IMPROVEMENT = 2
 
-/** Jupiter's on-chain USD price for every mint in one request; mints without a price are omitted. */
-export async function fetchJupiterPrices(
+export interface DexQuote {
+  /** On-chain DEX price in USD. */
+  usd: number
+  /** Total liquidity of the token's Solana pools in USD, when CoinGecko reports it. */
+  reserveUsd: number | undefined
+}
+
+/**
+ * CoinGecko's on-chain DEX price and total pool liquidity (from GeckoTerminal pool data) for every
+ * mint, in one request per 30 mints. Mints without a price are omitted. Needs no key: without
+ * COINGECKO_API_KEY it uses the public GeckoTerminal endpoint, which has the same response shape.
+ */
+export async function fetchDexPrices(
   mints: string[],
   signal?: AbortSignal
-): Promise<Map<string, number>> {
-  // The price endpoint takes at most 50 mints per request.
+): Promise<Map<string, DexQuote>> {
+  const { base, headers } = onchainEndpoint()
+  // The public endpoint takes at most 30 addresses per request; Pro takes 100.
   const chunks: string[][] = []
-  for (let i = 0; i < mints.length; i += 50) chunks.push(mints.slice(i, i + 50))
+  for (let i = 0; i < mints.length; i += 30) chunks.push(mints.slice(i, i + 30))
+  const timeout = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+    : AbortSignal.timeout(8_000)
+  type Attrs = {
+    token_prices?: Record<string, string | null>
+    total_reserve_in_usd?: Record<string, string | null>
+  }
   const pages = await Promise.all(
     chunks.map(async (chunk) => {
-      const res = await jupiter(`/price/v3?ids=${chunk.join(",")}`, 4_000, signal)
-      if (!res.ok) throw new Error(`Jupiter price HTTP ${res.status}`)
-      return (await res.json()) as Record<string, { usdPrice?: number }>
+      const res = await fetch(
+        `${base}/simple/networks/solana/token_price/${chunk.join(",")}?include_total_reserve_in_usd=true`,
+        { headers, signal: timeout }
+      )
+      if (!res.ok) throw new Error(`CoinGecko DEX price HTTP ${res.status}`)
+      const body = (await res.json()) as { data?: { attributes?: Attrs } }
+      return body.data?.attributes ?? {}
     })
   )
-  const data = Object.assign({}, ...pages) as Record<string, { usdPrice?: number }>
-  const prices = new Map<string, number>()
+  const pick = (m: Record<string, string | null> | undefined, mint: string) =>
+    Number(m?.[mint] ?? m?.[mint.toLowerCase()] ?? NaN)
+  const quotes = new Map<string, DexQuote>()
   for (const mint of mints) {
-    const usd = data[mint]?.usdPrice
-    if (typeof usd === "number" && Number.isFinite(usd) && usd > 0) prices.set(mint, usd)
+    for (const page of pages) {
+      const usd = pick(page.token_prices, mint)
+      if (!(Number.isFinite(usd) && usd > 0)) continue
+      const reserve = pick(page.total_reserve_in_usd, mint)
+      quotes.set(mint, { usd, reserveUsd: Number.isFinite(reserve) && reserve > 0 ? reserve : undefined })
+    }
   }
-  return prices
+  return quotes
+}
+
+/**
+ * Price impact in bps of a $1k and a $50k buy, from CoinGecko pool liquidity. CoinGecko has no
+ * swap quote, so impact is estimated:
+ *  - With a depth anchor in the market config (impact measured once, plus the liquidity then),
+ *    the anchor scales with liquidity: half the liquidity gives twice the impact. Deeper liquidity
+ *    can lower the impact at most MAX_DEPTH_IMPROVEMENT times, so a liquidity spike cannot
+ *    loosen the caps much.
+ *  - Without an anchor, a constant-product pool over all the liquidity: impact = trade / (reserve / 2).
+ *    This is very conservative for xStocks (8x to 40x above real routed impact on 14 Dec 2026),
+ *    so it gives small caps.
+ *  - Without liquidity data, the anchor as measured, or 125 bps on $50k.
+ */
+export function estimateImpactBps(
+  depth: MarketConfig["depth"],
+  reserveUsd: number | undefined
+): { impact1kBps: number; impact50kBps: number } {
+  const floors = (i1: number, i50: number) => ({
+    impact1kBps: Math.max(5, Math.round(i1)),
+    impact50kBps: Math.max(10, Math.round(i50))
+  })
+  if (depth) {
+    const scale = reserveUsd
+      ? Math.max(1 / MAX_DEPTH_IMPROVEMENT, depth.reserveUsd / reserveUsd)
+      : 1
+    return floors(depth.impact1kBps * scale, depth.impact50kBps * scale)
+  }
+  if (reserveUsd) return floors((20_000 * 1_000) / reserveUsd, (20_000 * 50_000) / reserveUsd)
+  return floors(22, 125)
 }
 
 /** One CoinGecko call for the spot price of every market's RWA plus USDY. */
@@ -282,31 +237,28 @@ class UsdyPrice {
 }
 
 /**
- * Live feeds for a set of markets. Every poll takes Jupiter's on-chain price for all markets in
- * one request, so prices move as fast as the poll. CoinGecko spot is re-read every few seconds
- * as the reference price, and Jupiter depth is re-quoted for one market every few polls
- * (round-robin), which keeps the request rate flat as markets are added.
+ * Live feeds for a set of markets, all from CoinGecko. The spot price (aggregated over many
+ * venues) is re-read every few seconds as the reference price. The on-chain DEX price and the
+ * total pool liquidity come together in one request for all markets. The liquidity drives the
+ * depth estimate, so depth needs no extra requests.
  *
- * The oracle price a market trades at is always CoinGecko's. The Jupiter price is published
- * beside it, so the program's oracle-vs-DEX check compares two independent sources.
+ * The oracle price a market trades at is always the spot price. The DEX price is published
+ * beside it for the program's oracle-vs-DEX check. Both come from CoinGecko, so the check
+ * compares two CoinGecko views (all venues vs Solana pools), not two providers.
  */
 export class FeedSource {
   private readonly cfgs: MarketConfig[]
-  private readonly dex = new Map<string, DexMetrics>()
-  private readonly dexPrice = new Map<string, { usd: number; fetchedAt: number }>()
+  private readonly dex = new Map<string, DexQuote & { fetchedAt: number }>()
+  private dexReadAt = 0
   private spot: { prices: SpotPrices; fetchedAt: number } | undefined
   private readonly usdy = new UsdyPrice()
-  private polls = 0
-  private cursor = 0
 
   constructor(cfgs: MarketConfig[]) {
     this.cfgs = cfgs
   }
 
   async poll(signal?: AbortSignal): Promise<Map<string, LiveMarketFeeds>> {
-    const firstPoll = this.polls++ === 0
-
-    const [spotResult, priceResult] = await Promise.allSettled([
+    const [spotResult, dexResult] = await Promise.allSettled([
       this.spot && Date.now() - this.spot.fetchedAt < SPOT_MAX_AGE_MS
         ? Promise.resolve(this.spot.prices)
         : fetchSpotPrices(
@@ -316,63 +268,40 @@ export class FeedSource {
             this.spot = { prices, fetchedAt: Date.now() }
             return prices
           }),
-      fetchJupiterPrices(
-        this.cfgs.map((c) => c.dex.mint),
-        signal
-      )
+      Date.now() - this.dexReadAt < DEX_PRICE_MAX_AGE_MS
+        ? Promise.resolve(undefined)
+        : ((this.dexReadAt = Date.now()),
+          fetchDexPrices(
+            this.cfgs.map((c) => c.dex.mint),
+            signal
+          ))
     ])
     // Without any CoinGecko reference yet there is nothing safe to publish.
     if (!this.spot) {
       throw spotResult.status === "rejected" ? spotResult.reason : new Error("No spot prices")
     }
     const spot = this.spot.prices
-    if (priceResult.status === "fulfilled") {
+    if (dexResult.status === "fulfilled" && dexResult.value) {
       const fetchedAt = Date.now()
       for (const cfg of this.cfgs) {
-        const usd = priceResult.value.get(cfg.dex.mint)
-        if (usd) this.dexPrice.set(cfg.id, { usd, fetchedAt })
+        const quote = dexResult.value.get(cfg.dex.mint)
+        if (quote) this.dex.set(cfg.id, { ...quote, fetchedAt })
       }
     }
-
-    const due = firstPoll
-      ? this.cfgs
-      : this.polls % DEPTH_EVERY_POLLS === 0
-        ? [this.cfgs[this.cursor++ % this.cfgs.length]!]
-        : []
-    await Promise.all(
-      due.map(async (cfg) => {
-        try {
-          const jup = await fetchJupiterRwaMetrics(
-            cfg.dex,
-            spot.rwaUsd.get(cfg.coingeckoId)!,
-            spot.usdyUsd,
-            signal
-          )
-          this.dex.set(cfg.id, { ...jup, fetchedAt: Date.now() })
-        } catch {
-          // Keep the previous quote; its depth figures are reused until the next one lands.
-        }
-      })
-    )
 
     const now = Date.now()
     const usdyUsd = this.usdy.next(spot.usdyUsd, now)
     const feeds = new Map<string, LiveMarketFeeds>()
     for (const cfg of this.cfgs) {
       const referenceUsd = spot.rwaUsd.get(cfg.coingeckoId)!
-      const jup = this.dex.get(cfg.id)
-      // The DEX price comes from the price feed, or from the last depth quote's mid as a fallback.
-      // It is never filled in from the reference price (no vacuous divergence pass).
-      const priced = this.dexPrice.get(cfg.id)
-      const dexMidUsd =
-        priced && now - priced.fetchedAt < DEX_QUOTE_MAX_AGE_MS
-          ? priced.usd
-          : jup && jup.dexQuoteLive && now - jup.fetchedAt < DEX_QUOTE_MAX_AGE_MS
-            ? jup.dexMidUsd
-            : 0
+      const quote = this.dex.get(cfg.id)
+      // A stale DEX price is never filled in from the reference price (no vacuous divergence pass).
+      const live = quote && now - quote.fetchedAt < DEX_QUOTE_MAX_AGE_MS ? quote : undefined
+      const dexMidUsd = live?.usd ?? 0
       const dexQuoteLive = dexMidUsd > 0
+      // Depth uses the last known liquidity, even when the price itself has gone stale.
+      const { impact1kBps, impact50kBps } = estimateImpactBps(cfg.depth, quote?.reserveUsd)
       const rwaUsd = referenceUsd
-      const impact50kBps = jup?.impact50kBps ?? 125
       feeds.set(cfg.id, {
         rwaUsd,
         rwaPriceE6: toE6(rwaUsd),
@@ -382,17 +311,13 @@ export class FeedSource {
         dexPriceE6: dexQuoteLive ? toE6(dexMidUsd) : 0n,
         dexImpactBps: impact50kBps,
         dexQuoteLive,
-        usdySwapSlipBps: jup?.usdySwapSlipBps ?? 10,
+        usdySwapSlipBps: USDY_SWAP_SLIP_BPS,
         oracleVsDexSpreadBps: dexQuoteLive
           ? Math.round(((dexMidUsd - referenceUsd) / referenceUsd) * 10_000)
           : 9_999,
-        dynamicCaps: computeDynamicCapsFromDepth(jup?.impact1kBps ?? 22, impact50kBps),
+        dynamicCaps: computeDynamicCapsFromDepth(impact1kBps, impact50kBps),
         source:
-          spotResult.status === "rejected"
-            ? "cached-live"
-            : spot.isPro
-              ? "coingecko-pro+jupiter"
-              : "coingecko-public+jupiter",
+          spotResult.status === "rejected" ? "cached-live" : spot.isPro ? "coingecko-pro" : "coingecko-public",
         fetchedAt: now
       })
     }

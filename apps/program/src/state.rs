@@ -14,7 +14,7 @@ pub struct Config {
 /// 44 x 8-byte scalars (352B) + 8 x 32-byte addresses (256B) + 8 x 1-byte flags (8B) = 616B (+8B disc = 624B).
 #[account]
 pub struct Market {
-    // Live market oracle state (CoinGecko Pro RWA spot, live USDY price, live Jupiter DEX price & impact, EWMA variance)
+    // Live market oracle state (CoinGecko Pro RWA spot, live USDY price, live CoinGecko DEX price & impact, EWMA variance)
     pub oracle_price_e6: u64,
     pub usdy_price_e6: u64,
     pub last_accrued_usdy_price_e6: u64,
@@ -41,7 +41,7 @@ pub struct Market {
     pub max_oracle_dev_bps: u64,
     pub circuit_breaker_cr_bps: u64,
 
-    // Dynamic liquidity-derived caps (updated from live Jupiter Q_max(1%) depth with 0.5x CLMM crash haircut!)
+    // Dynamic liquidity-derived caps (updated from the live Q_max(1%) depth estimate with 0.5x CLMM crash haircut!)
     pub max_long_tvl_usd: u64,
     pub max_short_debt_usd: u64,
     pub max_single_deposit_usd: u64,

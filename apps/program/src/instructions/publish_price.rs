@@ -10,8 +10,8 @@ pub struct PublishPrice {
 }
 
 /// Keeper publishes live CoinGecko Pro RWA spot, live USDY share price,
-/// live Jupiter DEX mid-price & $50k impact (bps), plus `dex_quote_live` and `usdy_swap_slip_bps`.
-/// If `dex_quote_live == false` (e.g. Jupiter cold-start failure), Stage-1 internal settle is disabled.
+/// live CoinGecko on-chain DEX price & estimated $50k impact (bps), plus `dex_quote_live` and `usdy_swap_slip_bps`.
+/// If `dex_quote_live == false` (e.g. no live CoinGecko DEX price), Stage-1 internal settle is disabled.
 pub fn handle_publish_price(
     ctx: &mut Context<PublishPrice>,
     price_e6: u64,
@@ -62,12 +62,12 @@ pub fn handle_publish_price(
         .checked_add(1)
         .ok_or(ErrorCode::MathOverflow)?;
 
-    msg!("Published live RWA, USDY, DEX price & Jupiter impact");
+    msg!("Published live RWA, USDY, DEX price & DEX impact");
     Ok(())
 }
 
 /// Authority or keeper dynamically updates pool TVL / short debt / single-deposit caps
-/// derived from live Jupiter DEX depth (`Q_max(1%)` with 0.5x CLMM crash haircut).
+/// derived from the live DEX depth estimate (`Q_max(1%)` with 0.5x CLMM crash haircut).
 pub fn handle_update_caps(
     ctx: &mut Context<PublishPrice>,
     max_long_tvl_usd: u64,

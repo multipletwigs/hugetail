@@ -168,7 +168,7 @@ pub fn internal_settle_price_e6(market: &Market) -> u64 {
     market.oracle_price_e6.max(market.dex_price_e6)
 }
 
-/// Dynamic Internal Settlement fee = max(floor_bps, live_jupiter_impact_bps) so Shorts never
+/// Dynamic Internal Settlement fee = max(floor_bps, live_dex_impact_bps) so Shorts never
 /// offload real DEX re-buy slippage onto Long Juniors!
 pub fn effective_internal_settle_fee_bps(market: &Market) -> u64 {
     market.internal_settle_fee_bps.max(market.dex_impact_bps).min(500)
@@ -808,7 +808,7 @@ mod tests {
             usdy_price_e6: usdy_px,
             last_accrued_usdy_price_e6: usdy_px,
             dex_price_e6: 348_650_000,
-            dex_impact_bps: 127, // live Jupiter $50k impact = 1.27%
+            dex_impact_bps: 127, // live DEX $50k impact = 1.27%
             oracle_updated_ts: 1_700_000_000,
             oracle_updated_slot: 100,
             max_staleness_slots: DEFAULT_MAX_STALENESS_SLOTS,
