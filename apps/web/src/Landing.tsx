@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { subscribeState, type AppState, type Market } from "./api";
-import { num, price } from "./format";
+import { subscribeState, type AppState } from "./api";
+import { num } from "./format";
+import { ProtocolAnimation } from "./ProtocolAnimation";
 import { BandGauge, Logo } from "./ui";
 
 const APP_URL = "/";
@@ -13,7 +14,7 @@ function Container({
   className?: string;
 }) {
   return (
-    <div className={`mx-auto w-full max-w-5xl px-6 ${className}`}>
+    <div className={`mx-auto w-full max-w-7xl px-6 sm:px-10 ${className}`}>
       {children}
     </div>
   );
@@ -68,51 +69,6 @@ function Section({
   );
 }
 
-/** Live markets from the API; the section is left out when the API is not reachable. */
-function LiveMarkets({ markets }: { markets: Market[] }) {
-  return (
-    <div className="overflow-x-auto border bg-panel">
-      <table className="w-full min-w-[34rem] text-left text-[14px]">
-        <thead>
-          <tr className="border-b text-[12px] text-muted">
-            <th className="px-5 py-3 font-normal">Market</th>
-            <th className="px-5 py-3 text-right font-normal">Price</th>
-            <th className="px-5 py-3 text-right font-normal">Long</th>
-            <th className="px-5 py-3 text-right font-normal">Short</th>
-            <th className="px-5 py-3 text-right font-normal">
-              Long pool collateral
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {markets.map((m) => (
-            <tr key={m.id} className="border-b last:border-b-0">
-              <td className="px-5 py-3.5">
-                <span className="font-medium">{m.symbol}</span>
-                <span className="ml-2 text-muted">{m.name}</span>
-              </td>
-              <td className="num px-5 py-3.5 text-right">
-                ${price(m.price.oracleUsd)}
-              </td>
-              <td className="num px-5 py-3.5 text-right text-up">
-                {num(m.tranches.long.leverage)}×
-              </td>
-              <td className="num px-5 py-3.5 text-right text-down">
-                {num(m.tranches.short.leverage)}×
-              </td>
-              <td className="num px-5 py-3.5 text-right">
-                {m.longPool.crPct === null
-                  ? "—"
-                  : `${num(m.longPool.crPct, 1)}%`}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 const TRANCHES = [
   {
     pool: "Long pool",
@@ -145,21 +101,6 @@ const TRANCHES = [
     tone: "text-dim",
     terms: "35% of T-bill yield",
     body: "A buffer for the short pool. It earns a share of the pool's T-bill yield and takes losses only after short holders.",
-  },
-];
-
-const STEPS = [
-  {
-    title: "Two pools per stock",
-    body: "The long pool holds the tokenized stock. The short pool borrows part of it, sells it, and keeps the proceeds in tokenized T-bills. Each pool issues a leveraged token and a yield token.",
-  },
-  {
-    title: "The pool rebalances, not you",
-    body: "A keeper watches the long pool's collateral ratio and the short pool's leverage. When either leaves its band, the pool trades back toward target. Holders are never margin-called one by one; the whole pool adjusts.",
-  },
-  {
-    title: "Yield flows to the cushions",
-    body: "The short pool's collateral earns T-bill yield. Half goes to senior holders, 35% to mezzanine, and the rest stays with short holders. Long holders pay senior a 6% annual leverage fee.",
   },
 ];
 
@@ -217,7 +158,13 @@ export default function Landing() {
               href="#tranches"
               className="hidden text-dim hover:text-fg sm:inline"
             >
-              Tranches
+              Tokens
+            </a>
+            <a
+              href="#rebalancing"
+              className="hidden text-dim hover:text-fg sm:inline"
+            >
+              Rebalancing
             </a>
             <a href="#risk" className="hidden text-dim hover:text-fg sm:inline">
               Risk
@@ -233,56 +180,61 @@ export default function Landing() {
       </header>
 
       <main>
-        <section className="pt-24 pb-20">
-          <Container>
-            <h1 className="font-display max-w-3xl text-[44px] leading-[1.08] font-medium tracking-[-0.03em] sm:text-[60px]">
-              Leveraged stock exposure, without margin calls.
-            </h1>
-            <p className="mt-6 max-w-2xl text-[19px] leading-relaxed text-dim">
-              Hugetail turns a tokenized stock on Solana into four tokens: a
-              leveraged long, a leveraged short and two yield tranches. The
-              pools rebalance themselves, so no holder is liquidated
-              individually.
-            </p>
-            <div className="mt-9 flex flex-wrap gap-3">
-              <ButtonLink href={APP_URL} primary>
-                Launch app
-              </ButtonLink>
-              <ButtonLink href="#how">How it works</ButtonLink>
-            </div>
-
-            {markets.length > 0 && (
-              <div className="mt-16">
-                <LiveMarkets markets={markets} />
-                <p className="mt-3 text-[13px] text-muted">
-                  Live from the Hugetail keeper
-                  {state?.chain
-                    ? ` on ${state.chain.cluster}.`
-                    : ", running in paper mode."}
-                </p>
+        <section className="py-16 lg:py-24">
+          <Container className="grid items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14">
+            <div>
+              <h1 className="font-display text-[40px] leading-[1.08] font-medium tracking-[-0.03em] sm:text-[52px]">
+                Leveraged stock exposure, without margin calls.
+              </h1>
+              <p className="mt-6 max-w-xl text-[18px] leading-relaxed text-dim">
+                Hugetail turns a tokenized stock on Solana into four tokens: a
+                leveraged long, a leveraged short and two yield tranches. The
+                pools rebalance themselves, so no holder is liquidated
+                individually.
+              </p>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <ButtonLink href={APP_URL} primary>
+                  Launch app
+                </ButtonLink>
+                <ButtonLink href="#how">How it works</ButtonLink>
               </div>
-            )}
+            </div>
+            <div id="how" className="scroll-mt-20">
+              <ProtocolAnimation />
+            </div>
           </Container>
         </section>
 
         <Section
-          id="how"
-          title="One stock, two pools, no liquidation engine."
-          lead="Leverage normally comes with a liquidation engine. Hugetail replaces it with pooled positions that are rebalanced as a whole."
+          id="tranches"
+          title="Four tokens for four kinds of risk."
+          lead="Each market issues two leveraged tokens and two yield tokens. The yield tokens are paid for providing the cushion that makes the leverage possible."
         >
-          <ol className="grid gap-10 md:grid-cols-3">
-            {STEPS.map((s, i) => (
-              <li key={s.title}>
-                <span className="num text-[13px] text-muted">0{i + 1}</span>
-                <h3 className="mt-2 text-[18px] font-medium">{s.title}</h3>
-                <p className="mt-2 text-[15px] leading-relaxed text-dim">
-                  {s.body}
+          <div className="grid gap-px border bg-line sm:grid-cols-2">
+            {TRANCHES.map((t) => (
+              <article key={t.token} className="bg-panel p-6 sm:p-8">
+                <p className="text-[13px] text-muted">{t.pool}</p>
+                <h3 className="mt-3 flex flex-wrap items-baseline gap-x-3">
+                  <span className="text-[20px] font-medium">{t.name}</span>
+                  <span className="num text-[14px] text-muted">{t.token}</span>
+                </h3>
+                <p className={`mt-1 text-[14px] font-medium ${t.tone}`}>
+                  {t.terms}
                 </p>
-              </li>
+                <p className="mt-4 text-[15px] leading-relaxed text-dim">
+                  {t.body}
+                </p>
+              </article>
             ))}
-          </ol>
+          </div>
+        </Section>
 
-          <figure className="mt-14 border p-6 sm:p-8">
+        <Section
+          id="rebalancing"
+          title="The pool rebalances, not you."
+          lead="Leverage normally comes with a liquidation engine. Hugetail replaces it with pooled positions: a keeper watches each pool and trades it back toward target, so holders are never margin-called one by one."
+        >
+          <figure className="border p-6 sm:p-8">
             <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-[15px] font-medium">
                 Long pool collateral band
@@ -308,30 +260,6 @@ export default function Landing() {
               buffer, if there is one.
             </p>
           </figure>
-        </Section>
-
-        <Section
-          id="tranches"
-          title="Four tokens for four kinds of risk."
-          lead="Each market issues two leveraged tokens and two yield tokens. The yield tokens are paid for providing the cushion that makes the leverage possible."
-        >
-          <div className="grid gap-px border bg-line sm:grid-cols-2">
-            {TRANCHES.map((t) => (
-              <article key={t.token} className="bg-panel p-6 sm:p-8">
-                <p className="text-[13px] text-muted">{t.pool}</p>
-                <h3 className="mt-3 flex flex-wrap items-baseline gap-x-3">
-                  <span className="text-[20px] font-medium">{t.name}</span>
-                  <span className="num text-[14px] text-muted">{t.token}</span>
-                </h3>
-                <p className={`mt-1 text-[14px] font-medium ${t.tone}`}>
-                  {t.terms}
-                </p>
-                <p className="mt-4 text-[15px] leading-relaxed text-dim">
-                  {t.body}
-                </p>
-              </article>
-            ))}
-          </div>
         </Section>
 
         <Section
