@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Logo } from "./ui";
 
 const STEP_MS = 3400;
 
@@ -38,7 +39,7 @@ function Stat({
   swatch,
   valueClass = "",
 }: {
-  label: string;
+  label: ReactNode;
   value: number;
   note?: string;
   swatch: string;
@@ -105,7 +106,7 @@ export function ProtocolAnimation() {
           valueClass={liquidated ? "text-down" : ""}
         />
         <Stat
-          label="Hugetail"
+          label={<Logo size={14} />}
           value={HUGETAIL[at]!}
           note={
             step === 2
