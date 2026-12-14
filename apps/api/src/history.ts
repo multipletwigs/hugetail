@@ -1,5 +1,4 @@
 import {
-  fetchPoolCandles,
   fetchPoolHistory,
   fetchPriceHistory,
   type Candle,
@@ -27,7 +26,7 @@ export interface SeriesPoint {
   time: number
   /** Oracle price. */
   value: number
-  /** DEX price, for buckets with pool history or a recorded Jupiter quote. */
+  /** DEX price, for buckets with pool history or a recorded CoinGecko DEX price. */
   dex?: number
 }
 
@@ -93,7 +92,10 @@ export const CANDLE_RANGES = {
   "30d": { spanSecs: 30 * 86_400, candleSecs: 14_400, coingeckoDays: 30, pool: ["hour", 4, 180] }
 } as const
 
-/** Folds time-sorted prices into candles of `candleSecs`, stamped at each candle's open. */
+/**
+ * Folds time-sorted prices into candles of `candleSecs`, stamped at each candle's open. Each
+ * candle opens at the previous candle's close, so the candles join up with no gaps between them.
+ */
 function toCandles(points: readonly PricePoint[], candleSecs: number): Candle[] {
   const candles: Candle[] = []
   for (const { time, value } of points) {
@@ -104,43 +106,35 @@ function toCandles(points: readonly PricePoint[], candleSecs: number): Candle[] 
       last.low = Math.min(last.low, value)
       last.close = value
     } else {
-      candles.push({ time: open, open: value, high: value, low: value, close: value })
+      const o = last?.close ?? value
+      candles.push({ time: open, open: o, high: Math.max(o, value), low: Math.min(o, value), close: value })
     }
   }
   return candles
 }
 
 /**
- * OHLC candles of the DEX price for a market, from the start of the range up to the live candle.
- * Before the first tick this server recorded they are the token's most liquid pool's candles
- * (or CoinGecko's price folded into candles when there is no pool); from then on they are built
- * from the recorded ticks, so the chart shows exactly what the keeper saw, shocks included.
- * Candles with no trades carry the previous close, keeping the grid even.
+ * OHLC candles of the market price (CoinGecko spot, the price trades settle at), from the start
+ * of the range up to the live candle. Before the first tick this server recorded they are
+ * CoinGecko's price history folded into candles; from then on they are built from the recorded
+ * ticks, so the chart shows exactly what the keeper saw, shocks included. Candles with no price
+ * carry the previous close, keeping the grid even.
  */
 export async function buildCandles(
   coinId: string,
   dexPool: string | undefined,
   range: RangeKey,
   ticks: readonly PriceTick[]
-): Promise<{ candleSecs: number; candles: (Candle & { oracle?: number })[] }> {
-  const { spanSecs, candleSecs, coingeckoDays, pool } = CANDLE_RANGES[range]
+): Promise<{ candleSecs: number; candles: Candle[] }> {
+  const { spanSecs, candleSecs, coingeckoDays } = CANDLE_RANGES[range]
   const firstTickTime = ticks[0]?.time ?? Number.POSITIVE_INFINITY
   const firstTickCandle = Math.floor(firstTickTime / candleSecs) * candleSecs
 
-  const [poolCandles, oracleHistory] = await Promise.all([
-    dexPool
-      ? fetchPoolCandles(dexPool, pool[0], pool[1], pool[2]).catch((): Candle[] => [])
-      : Promise.resolve([]),
-    fetchPriceHistory(coinId, coingeckoDays).catch((): PricePoint[] => [])
-  ])
-  const history = poolCandles.length > 0 ? poolCandles : toCandles(oracleHistory, candleSecs)
-  // The oracle price at each candle's close, for the oracle overlay.
-  const oracleAt = sampler([
-    ...oracleHistory.filter((p) => p.time < firstTickTime),
-    ...ticks.map((t) => ({ time: t.time, value: t.rwaUsd }))
-  ])
+  void dexPool // The chart shows one price: the market price, not the DEX pool's.
+  const priceHistory = await fetchPriceHistory(coinId, coingeckoDays).catch((): PricePoint[] => [])
+  const history = toCandles(priceHistory, candleSecs)
   const live = toCandles(
-    ticks.map((t) => ({ time: t.time, value: t.dexPriceUsd > 0 ? t.dexPriceUsd : t.rwaUsd })),
+    ticks.map((t) => ({ time: t.time, value: t.rwaUsd })),
     candleSecs
   )
 
@@ -174,17 +168,24 @@ export async function buildCandles(
       prevClose = c.close
     }
   }
-  const nowSecs = Math.floor(Date.now() / 1000)
-  const candles: (Candle & { oracle?: number })[] = []
+  const candles: Candle[] = []
   for (let time = start; time <= end; time += candleSecs) {
     let c = byTime.get(time)
     if (!c && prevClose !== undefined) {
       c = { time, open: prevClose, high: prevClose, low: prevClose, close: prevClose }
     }
     if (!c) continue
+    // Every candle opens at the previous close, also where history and live ticks meet.
+    if (prevClose !== undefined) {
+      c = {
+        ...c,
+        open: prevClose,
+        high: Math.max(c.high, prevClose),
+        low: Math.min(c.low, prevClose)
+      }
+    }
     prevClose = c.close
-    const oracle = oracleAt(Math.min(time + candleSecs, nowSecs))
-    candles.push(oracle === undefined ? { ...c } : { ...c, oracle })
+    candles.push({ ...c })
   }
   return { candleSecs, candles }
 }

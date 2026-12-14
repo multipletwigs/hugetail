@@ -34,7 +34,7 @@ export function useNow(intervalMs = 1000) {
 const DAY_REFRESH_MS = 60_000;
 
 /**
- * Each market's price over the last 24 hours (DEX where known, else oracle), for the change
+ * Each market's price over the last 24 hours (the price trades settle at), for the change
  * figure and sparkline in the market strip. Refreshed every minute; the API caches history.
  */
 export function useDaySeries(marketIds: string[]) {
@@ -48,7 +48,7 @@ export function useDaySeries(marketIds: string[]) {
       Promise.all(
         ids.map((id) =>
           fetchHistory(id, "1d", ctrl.signal).then(
-            (s) => [id, s.points.map((p) => p.dex ?? p.value)] as const,
+            (s) => [id, s.points.map((p) => p.value)] as const,
             () => null
           )
         )

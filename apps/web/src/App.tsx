@@ -405,16 +405,7 @@ export default function App() {
               )}
             </div>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
-              <HeaderStat label="Oracle">{price(p.oracleUsd)}</HeaderStat>
-              <HeaderStat label="DEX">
-                {p.dexQuoteLive ? (
-                  price(p.dexUsd)
-                ) : (
-                  <span className="text-muted">no quote</span>
-                )}
-              </HeaderStat>
-              <HeaderStat label="Spread">{num(p.spreadBps, 0)} bps</HeaderStat>
-              <HeaderStat label="Impact $50K">
+              <HeaderStat label="Impact $50K (est.)">
                 {num(p.dexImpactBps, 0)} bps
               </HeaderStat>
               <HeaderStat label="24h H / L">
@@ -543,7 +534,9 @@ export default function App() {
           <span className="text-muted">
             {chain ? `Cluster ${chain.cluster}` : "Paper trading · no chain"}
           </span>
-          <span className="hidden text-muted sm:inline">Feed {p.source}</span>
+          <span className="hidden text-muted sm:inline">
+            Data by CoinGecko{p.source === "coingecko-pro" ? " Pro" : ""}
+          </span>
         </div>
         <Clock />
       </footer>

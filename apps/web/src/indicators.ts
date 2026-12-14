@@ -3,7 +3,7 @@
  * where there is not yet enough history.
  */
 
-export type IndicatorId = "oracle" | "sma" | "ema" | "bb" | "rsi" | "macd";
+export type IndicatorId = "sma" | "ema" | "bb" | "rsi" | "macd";
 
 export interface IndicatorDef {
   id: IndicatorId;
@@ -13,7 +13,6 @@ export interface IndicatorDef {
 }
 
 export const INDICATORS: IndicatorDef[] = [
-  { id: "oracle", label: "Oracle price", pane: "price" },
   { id: "sma", label: "SMA 20", pane: "price" },
   { id: "ema", label: "EMA 50", pane: "price" },
   { id: "bb", label: "Bollinger 20, 2", pane: "price" },

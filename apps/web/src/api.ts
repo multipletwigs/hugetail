@@ -15,7 +15,7 @@ export interface SeriesPoint {
   time: number;
   /** Oracle price. */
   value: number;
-  /** Jupiter DEX price, where the API recorded one. */
+  /** CoinGecko on-chain DEX price, where the API recorded one. */
   dex?: number;
 }
 
@@ -32,8 +32,6 @@ export interface Candle {
   high: number;
   low: number;
   close: number;
-  /** Oracle price at the candle's close. */
-  oracle?: number;
 }
 
 export interface CandleSeries {

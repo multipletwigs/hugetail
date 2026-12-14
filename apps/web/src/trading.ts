@@ -2,11 +2,8 @@ import type { Market, Side, Tranche } from "./api";
 
 export const TRANCHES: Tranche[] = ["long", "short", "senior", "mezz"];
 
-/** The price shown to users: the live DEX price, or the oracle price when there is no quote. */
-export const displayPrice = (m: Market) =>
-  m.price.dexQuoteLive && m.price.dexUsd > 0
-    ? m.price.dexUsd
-    : m.price.oracleUsd;
+/** The price shown to users: the CoinGecko price that every trade settles at. */
+export const displayPrice = (m: Market) => m.price.oracleUsd;
 
 export interface TrancheInfo {
   /** Short instrument class shown beside the token. */

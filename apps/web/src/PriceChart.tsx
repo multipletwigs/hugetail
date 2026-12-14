@@ -53,7 +53,6 @@ const PALETTE = {
     label: "#3b4350",
     up: "#08875d",
     down: "#d4343f",
-    oracle: "#b86a00",
     sma: "#1c64d8",
     ema: "#8b3fd9",
     bb: "#0e8a94",
@@ -70,7 +69,6 @@ const PALETTE = {
     label: "#262c36",
     up: "#1fc48d",
     down: "#f2525c",
-    oracle: "#f0a43a",
     sma: "#4ea1ff",
     ema: "#b07cff",
     bb: "#2bb3be",
@@ -92,7 +90,7 @@ function loadIndicators(): IndicatorId[] {
   } catch {
     // Fall through to the default.
   }
-  return ["oracle"];
+  return [];
 }
 
 // The chart labels its axis in UTC, so shift points by the viewer's offset to show local time.
@@ -102,8 +100,7 @@ const TZ_OFFSET_SECS = -new Date().getTimezoneOffset() * 60;
 const chartTime = (unixSecs: number) =>
   (unixSecs + TZ_OFFSET_SECS) as UTCTimestamp;
 
-const tickValue = (t: PriceTick) =>
-  t.dexPriceUsd > 0 ? t.dexPriceUsd : t.rwaUsd;
+const tickValue = (t: PriceTick) => t.rwaUsd;
 
 type Point = { time: UTCTimestamp; value?: number; color?: string };
 const line = (
@@ -147,7 +144,7 @@ function legendAt(
 }
 
 /**
- * Candlestick chart of the Jupiter DEX price with optional indicators: overlays on the price
+ * Candlestick chart of the market price (CoinGecko) with optional indicators: overlays on the price
  * pane, oscillators in panes of their own. It loads the range's candles, then folds every
  * tick from the live stream into the newest candle, starting a new one when its period ends.
  */
@@ -189,12 +186,6 @@ export function PriceChart({
     const readouts: Readouts = {};
     for (const { id, series } of indicatorSeries.current) {
       switch (id) {
-        case "oracle": {
-          const v = candles.map((c) => c.oracle ?? null);
-          series[0]!.setData(line(candles, v));
-          readouts.oracle = (i) => fmt(v[i]);
-          break;
-        }
         case "sma": {
           const v = sma(closes, 20);
           series[0]!.setData(line(candles, v));
@@ -364,17 +355,6 @@ export function PriceChart({
     for (const id of enabled) {
       let series: ISeriesApi<SeriesType>[] = [];
       switch (id) {
-        case "oracle":
-          series = [
-            chart.addSeries(
-              LineSeries,
-              lineOpts(p.oracle, {
-                lineStyle: LineStyle.Dashed,
-                lastValueVisible: true,
-              })
-            ),
-          ];
-          break;
         case "sma":
           series = [
             chart.addSeries(LineSeries, lineOpts(p.sma, { lineWidth: 2 })),
@@ -505,15 +485,15 @@ export function PriceChart({
       last.high = Math.max(last.high, value);
       last.low = Math.min(last.low, value);
       last.close = value;
-      last.oracle = tick.rwaUsd;
     } else {
+      // A new candle opens at the last close, so the candles join up.
+      const o = last?.close ?? value;
       candles.push({
         time: open,
-        open: value,
-        high: value,
-        low: value,
+        open: o,
+        high: Math.max(o, value),
+        low: Math.min(o, value),
         close: value,
-        oracle: tick.rwaUsd,
       });
     }
     const current = candles[candles.length - 1]!;
@@ -640,7 +620,7 @@ export function PriceChart({
           )}
         </div>
         <span className="num ml-auto text-[11px] text-muted">
-          {CANDLE_LABEL[range]} candles · DEX
+          {CANDLE_LABEL[range]} candles
         </span>
       </div>
       <div className="relative min-h-0 flex-1">
@@ -662,7 +642,8 @@ export function PriceChart({
             {enabled.length > 0 && (
               <span className="flex basis-full flex-wrap gap-x-3 pt-0.5">
                 {enabled.map((id) => {
-                  const def = INDICATORS.find((d) => d.id === id)!;
+                  const def = INDICATORS.find((d) => d.id === id);
+                  if (!def) return null;
                   return (
                     <span key={id} className="flex items-center gap-1">
                       <span
