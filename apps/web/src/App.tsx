@@ -306,21 +306,7 @@ export default function App() {
       <header className="flex h-10 shrink-0 items-center justify-between gap-4 border-b bg-panel px-3">
         <div className="flex items-center gap-3">
           <Logo />
-          <span className="hidden text-[11px] text-muted sm:inline">
-            {chain?.cluster === "surfpool" ? "Shared demo · balances reset on restart" : "RWA mirror markets"}
-          </span>
-          <Tag
-            className={
-              chain
-                ? "border-info/50 text-info"
-                : "border-accent/50 text-accent"
-            }
-          >
-            {chain ? chain.cluster : "Paper"}
-          </Tag>
-          {chain?.cluster === "surfpool" && (
-            <a href="https://hugetail.vercel.app/app" className="text-xs text-info hover:underline">Devnet ↗</a>
-          )}
+          {!chain && <Tag className="border-accent/50 text-accent">Paper</Tag>}
         </div>
         <div className="flex items-center gap-5">
           <div className="num hidden items-center gap-5 text-xs md:flex">
