@@ -36,6 +36,11 @@ export async function setLamports(rpcUrl: string, account: string, lamports: big
   await call(rpcUrl, "surfnet_setAccount", [account, { lamports: Number(lamports) }])
 }
 
+/** Copies a deployed program, with its code and upgrade authority, to another address. */
+export async function cloneProgram(rpcUrl: string, source: string, destination: string): Promise<void> {
+  await call(rpcUrl, "surfnet_cloneProgramAccount", [source, destination])
+}
+
 /** Sets an upgradeable program's upgrade authority. */
 export async function setProgramAuthority(
   rpcUrl: string,

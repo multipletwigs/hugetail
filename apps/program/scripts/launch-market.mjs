@@ -71,6 +71,7 @@ import { decodeMarketAccount } from "../../api/src/solana.ts";
 import {
   MAINNET_GENESIS,
   MAINNET_USDC_MINT,
+  cloneProgram,
   isSurfnet,
   setLamports,
   setProgramAuthority,
@@ -216,6 +217,15 @@ try {
         ],
         { stdio: "inherit" },
       );
+      // The keypair for PROGRAM_ID is not in the repo, so a new checkout builds with a random one.
+      // Copy the program to the address it was compiled for.
+      const deployed = await createKeyPairSignerFromBytes(
+        Uint8Array.from(JSON.parse(await readFile(programKeypairPath, "utf8"))),
+      );
+      if (deployed.address !== PROGRAM_ID) {
+        await cloneProgram(rpcUrl, deployed.address, PROGRAM_ID);
+        console.log(`Copied the program from ${deployed.address} to ${PROGRAM_ID}`);
+      }
     }
   } else if (onMainnetGenesis && !surfnet) {
     throw new Error(
