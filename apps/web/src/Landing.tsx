@@ -250,7 +250,7 @@ export default function Landing() {
         <Section
           id="shorting"
           title="What happens to a $50 short?"
-          lead="Your $50 buys the entire short position in this example. The pool owes one $100 share, so you start at 2× exposure. Change the price to see when the keeper, an automated trader, steps in."
+          lead="Your $50 buys the entire short position in this example. The pool owes one $100 share, so you start at 2× exposure. Change the stock price to see what your position is worth."
         >
           <ShortWalkthrough />
         </Section>

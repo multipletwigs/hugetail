@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { num, signedPct, tone, usd } from "./format";
 
-// Each preset starts at the same opening balance. The example holds the target
-// at 2× and assumes fills at the mark, ignoring yield, fees and rounding.
+// One price move from $100, before rebalancing, fees and yield.
 const PRICES = [90, 100, 120, 160, 180] as const;
 type Price = (typeof PRICES)[number];
-type Outcome = "pending" | "filled" | "failed";
 const collateral = 175;
 const mezzClaim = 25;
 const openingShort = 50;
@@ -44,33 +42,18 @@ function Allocation({
   );
 }
 
-function keeperMessage(price: Price, outcome: Outcome) {
-  if (price === 100)
-    return "One borrowed share costs $100 to replace. Divide that by $50 of short equity to get 2× exposure. Try a move to $90 or $120.";
-  if (price === 90)
-    return "The share is $10 cheaper to replace. Your $50 grows to $60, a 20% gain on a 10% drop. Leverage is 1.50×, inside the 1.30–2.70× band. The keeper waits.";
-  if (price === 180)
-    return "Even selling all $175 of collateral leaves the pool $5 short of buying the share back. Short and Leveraged Earn holders lose their entire stakes. The long pool faces an unpaid loan.";
-  if (outcome === "failed")
-    return `The buyback failed. The pool still has $175 and owes one share worth ${usd(price, 0)}. Your loss stays the same.`;
-  if (price === 160)
-    return outcome === "filled"
-      ? "The pool spent $160 to return the entire share. Only $15 remains for Leveraged Earn holders. Closing the debt stops further stock losses but cannot restore the $50 short stake."
-      : "Short holders lose their full $50. Leveraged Earn holders absorb the remaining $10 loss, leaving $15 of their $25. The emergency rule calls for buying back the whole share.";
-  return outcome === "filled"
-    ? "The pool spent $60 to return half a share. It now owes $60 against $30 of short equity, back at 2×. The loss stays, but the next $1 rise costs only 50¢."
-    : "The share costs $20 more to replace. Your $50 falls to $30. Debt of $120 divided by $30 gives 4× leverage, above 2.70×. The keeper aims to cut debt to $60.";
-}
+const priceImpact: Record<Price, string> = {
+  90: "The share costs $10 less to replace. Your $50 grows to $60, a 20% gain on a 10% drop.",
+  100: "Your $50 backs a $100 short position, giving you 2× exposure.",
+  120: "The share costs $20 more to replace. Your $50 falls to $30, a 40% loss on a 20% rise.",
+  160: "You lose your full $50. Leveraged Earn holders lose the next $10, leaving them $15.",
+  180: "The pool owes $180 with only $175 in collateral. Both positions are wiped out, and the long pool is still owed $5.",
+};
 
 export function ShortWalkthrough() {
   const [price, setPrice] = useState<Price>(120);
-  const [outcome, setOutcome] = useState<Outcome>("pending");
   const short = Math.max(0, collateral - price - mezzClaim);
   const mezz = Math.min(mezzClaim, Math.max(0, collateral - price));
-  const canCover = price === 120 || price === 160;
-  const cover = canCover ? price - 2 * short : 0;
-  const spent = outcome === "filled" ? cover : 0;
-  const debt = price - spent;
   const change = (short / openingShort - 1) * 100;
 
   return (
@@ -115,22 +98,6 @@ export function ShortWalkthrough() {
             can reduce these amounts.
           </p>
         </details>
-        <details className="border-t pt-4">
-          <summary className="cursor-pointer font-medium text-fg">
-            When does the keeper trade?
-          </summary>
-          <p className="mt-2">
-            The target ranges from 1.5× to 2.5× as volatility changes. At a 2×
-            target the keeper normally waits between 1.30× and 2.70×. Above that
-            band it buys stock back. Below it the pool can borrow and sell more
-            if the long pool is healthy and has capacity.
-          </p>
-          <p className="mt-2">
-            If collateral falls below 130% of the debt, the keeper tries to
-            bring it back to 160%. If short holders have almost nothing left,
-            it tries to repay the whole loan.
-          </p>
-        </details>
       </div>
 
       <figure className="min-w-0 border bg-panel p-4 sm:p-6">
@@ -148,10 +115,7 @@ export function ShortWalkthrough() {
               key={p}
               type="button"
               aria-pressed={price === p}
-              onClick={() => {
-                setPrice(p);
-                setOutcome("pending");
-              }}
+              onClick={() => setPrice(p)}
               className={`h-11 ${price === p ? "bg-fg text-panel" : "bg-panel hover:bg-hover"}`}
             >
               ${p}
@@ -167,19 +131,15 @@ export function ShortWalkthrough() {
               short={50}
             />
             <Allocation
-              label={
-                spent
-                  ? "Collateral after buyback"
-                  : "Collateral at the new price"
-              }
-              debt={Math.min(debt, collateral)}
+              label="Collateral at the new price"
+              debt={Math.min(price, collateral)}
               mezz={mezz}
               short={short}
             />
           </div>
           <dl className="mt-5 grid grid-cols-3 items-end gap-2">
             {[
-              { label: "Stock owed", value: debt, color: "bg-fg" },
+              { label: "Stock owed", value: price, color: "bg-fg" },
               { label: "Leveraged Earn", value: mezz, color: "bg-accent" },
               { label: "Your short", value: short, color: "bg-info" },
             ].map(({ label, value, color }) => (
@@ -202,57 +162,16 @@ export function ShortWalkthrough() {
             <span>
               Leverage{" "}
               <strong className="num">
-                {short ? num(debt / short) + "×" : "—"}
+                {short ? num(price / short) + "×" : "—"}
               </strong>
             </span>
           </div>
-          <p className="mt-3 min-h-20 text-[14px] leading-relaxed text-dim">
-            {keeperMessage(price, outcome)}
+          <p className="mt-3 min-h-16 text-[14px] leading-relaxed text-dim">
+            {priceImpact[price]}
           </p>
         </div>
-        <div className="mt-3 flex min-h-11 flex-wrap items-center gap-2 text-[14px] font-medium">
-          {canCover && outcome !== "filled" && (
-            <button
-              type="button"
-              onClick={() => setOutcome("filled")}
-              className="h-11 bg-fg px-4 text-panel hover:opacity-85"
-            >
-              {outcome === "failed" ? "Retry" : "Simulate"} ${cover} buyback
-            </button>
-          )}
-          {canCover && outcome === "pending" && (
-            <button
-              type="button"
-              onClick={() => setOutcome("failed")}
-              className="h-11 border px-4 hover:bg-hover"
-            >
-              What if it fails?
-            </button>
-          )}
-          {(!canCover || outcome !== "pending") && (
-            <button
-              type="button"
-              onClick={() => {
-                setPrice(120);
-                setOutcome("pending");
-              }}
-              className="h-11 border px-4 hover:bg-hover"
-            >
-              {price === 120 ? "Replay rally" : "Try $120 rally"}
-            </button>
-          )}
-        </div>
         <p className="mt-4 text-[12px] leading-relaxed text-muted">
-          Illustration at a fixed 2× target, before fees and yield. On Surfpool,
-          the{" "}
-          <a href="/app#keeper" className="underline">
-            keeper log
-          </a>{" "}
-          shows how the pool rebalances with test tokens. See the{" "}
-          <a href="/app#yield" className="underline">
-            yield breakdown
-          </a>{" "}
-          for each market.
+          Values shown before rebalancing, fees and yield.
         </p>
       </figure>
     </div>
