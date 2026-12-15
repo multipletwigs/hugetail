@@ -73,7 +73,8 @@ function tabFromHash() {
 
 /**
  * The current market's name. Clicking it opens a list of every market with its price, 24h change
- * and sparkline; picking one switches the whole screen to it.
+ * and sparkline; picking one switches the whole screen to it. `compact` is the small version for a
+ * panel header: just the ticker, and a list narrow enough for the side column, which clips overflow.
  */
 function MarketPicker({
   markets,
@@ -81,12 +82,14 @@ function MarketPicker({
   daySeries,
   onSelect,
   badge,
+  compact = false,
 }: {
   markets: Market[];
   current: Market;
   daySeries: Record<string, number[]>;
   onSelect: (id: string) => void;
-  badge: ReactNode;
+  badge?: ReactNode;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -108,36 +111,56 @@ function MarketPicker({
     };
   }, [open]);
 
+  const arrow = (
+    <svg
+      aria-hidden
+      viewBox="0 0 10 6"
+      className={`h-1.5 w-2.5 text-muted transition-transform ${open ? "rotate-180" : ""}`}
+    >
+      <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+
   return (
     <div ref={root} className="relative">
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={compact ? `Choose market, now ${current.symbol}` : undefined}
         onClick={() => setOpen((o) => !o)}
-        className="-mx-2 -my-1 flex flex-col rounded px-2 py-1 text-left hover:bg-bg"
+        className={
+          compact
+            ? "num -mx-1.5 flex items-center gap-1.5 rounded px-1.5 py-1 text-[11px] text-dim hover:bg-hover hover:text-fg"
+            : "-mx-2 -my-1 flex flex-col rounded px-2 py-1 text-left hover:bg-bg"
+        }
       >
-        <span className="flex items-center gap-2">
-          <span className="text-sm font-semibold">
+        {compact ? (
+          <>
             {current.symbol}
-            <span className="text-muted"> / USD</span>
-          </span>
-          <svg
-            aria-hidden
-            viewBox="0 0 10 6"
-            className={`h-1.5 w-2.5 text-muted transition-transform ${open ? "rotate-180" : ""}`}
-          >
-            <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          </svg>
-          {badge}
-        </span>
-        <span className="text-[11px] text-muted">{current.name}</span>
+            {arrow}
+          </>
+        ) : (
+          <>
+            <span className="flex items-center gap-2">
+              <span className="text-sm font-semibold">
+                {current.symbol}
+                <span className="text-muted"> / USD</span>
+              </span>
+              {arrow}
+              {badge}
+            </span>
+            <span className="text-[11px] text-muted">{current.name}</span>
+          </>
+        )}
       </button>
       {open && (
         <ul
           role="listbox"
           aria-label="Markets"
-          className="absolute top-full left-0 z-30 mt-2 max-h-[70svh] w-[22rem] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded border bg-panel shadow-lg"
+          className={`absolute top-full z-30 max-h-[70svh] overflow-y-auto rounded border bg-panel shadow-lg ${
+            compact ? "right-0 mt-1 w-56" : "left-0 mt-2 w-[22rem] max-w-[calc(100vw-1.5rem)]"
+          }`}
         >
           {markets.map((m) => {
             const s = daySeries[m.id];
@@ -167,10 +190,12 @@ function MarketPicker({
                       {ch === null ? "—" : signedPct(ch)}
                     </span>
                   </span>
-                  <Sparkline
-                    points={s ? [...s, displayPrice(m)] : []}
-                    up={(ch ?? 0) >= 0}
-                  />
+                  {!compact && (
+                    <Sparkline
+                      points={s ? [...s, displayPrice(m)] : []}
+                      up={(ch ?? 0) >= 0}
+                    />
+                  )}
                 </button>
               </li>
             );
@@ -397,6 +422,15 @@ export default function App() {
             tranche={tranche}
             onSelect={setTranche}
             held={(t) => trading.position(market.id, t)?.shares ?? 0}
+            picker={
+              <MarketPicker
+                compact
+                markets={markets}
+                current={market}
+                daySeries={daySeries}
+                onSelect={setSelected}
+              />
+            }
           />
           <RiskPanel key={`risk:${market.id}`} market={market} />
         </div>

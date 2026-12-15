@@ -32,17 +32,20 @@ export function InstrumentsPanel({
   tranche,
   onSelect,
   held,
+  picker,
 }: {
   market: Market;
   tranche: Tranche;
   onSelect: (t: Tranche) => void;
   held: (tranche: Tranche) => number;
+  /** The market switcher shown at the right of the header. */
+  picker: ReactNode;
 }) {
   return (
     <Panel
       title="Instruments"
       className="shrink-0"
-      right={<span className="num text-[11px] text-dim">{market.symbol}</span>}
+      right={picker}
     >
       <div className="num flex px-3 pt-2 pb-1 text-[10px] tracking-wider text-muted uppercase">
         <span className="flex-1">Token</span>
