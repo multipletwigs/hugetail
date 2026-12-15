@@ -310,12 +310,12 @@ export default function App() {
         </div>
       </header>
 
-      <main className="grid min-w-0 flex-1 grid-cols-1 gap-px bg-line lg:min-h-0 lg:grid-cols-[16.5rem_minmax(0,1fr)_20rem] lg:grid-rows-[auto_minmax(0,1fr)]">
+      <main className="grid min-w-0 flex-1 grid-cols-1 gap-px bg-line lg:min-h-0 lg:grid-cols-[9.25rem_15.5rem_minmax(0,1fr)_18rem] lg:grid-rows-1 xl:grid-cols-[11rem_16.5rem_minmax(0,1fr)_20rem]">
         <nav
           aria-label="Markets"
-          className="flex h-12 min-w-0 bg-bg lg:h-auto lg:max-h-[42vh] lg:flex-col lg:bg-panel"
+          className="flex h-12 min-w-0 bg-bg lg:h-auto lg:min-h-0 lg:flex-col lg:bg-panel"
         >
-          <label className="relative flex shrink-0 items-center gap-2 border-r bg-panel px-3 text-xs font-medium hover:bg-hover focus-within:ring-2 focus-within:ring-inset focus-within:ring-info lg:h-8 lg:border-r-0 lg:border-b">
+          <label className="relative flex shrink-0 items-center gap-2 border-r bg-panel px-3 text-xs font-medium hover:bg-hover focus-within:ring-2 focus-within:ring-inset focus-within:ring-info lg:h-8 lg:border-r-0 lg:border-b lg:px-2 xl:px-3">
             <span className="label text-dim">Markets</span>
             <span className="num text-[11px] text-muted">{markets.length}</span>
             <svg
@@ -329,8 +329,7 @@ export default function App() {
             >
               <path d="m1 1 4 4 4-4" />
             </svg>
-            <span className="label ml-auto hidden lg:inline">Price</span>
-            <span className="label hidden w-14 text-right lg:inline">24h</span>
+            <span className="label ml-auto hidden lg:inline">24h</span>
             <select
               aria-label="Choose market"
               className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -357,10 +356,10 @@ export default function App() {
                   aria-pressed={active}
                   title={m.name}
                   onClick={() => setSelected(m.id)}
-                  className={`flex shrink-0 items-center gap-3 border-r border-b-2 px-4 text-left transition-colors lg:grid lg:h-8 lg:grid-cols-[minmax(0,1fr)_2.75rem_3.75rem_3.5rem] lg:gap-1.5 lg:border-r-0 lg:border-b-0 lg:border-l-2 lg:px-3 ${
+                  className={`flex shrink-0 items-center gap-3 border-r border-b-2 px-4 text-left transition-colors lg:grid lg:h-14 lg:grid-cols-[1fr_auto] lg:gap-x-2 lg:gap-y-1 lg:border-r-0 lg:border-b lg:border-l-2 lg:px-2 lg:py-2 xl:px-3 ${
                     active
-                      ? "border-b-accent bg-panel lg:border-l-accent lg:bg-raised"
-                      : "border-b-transparent hover:bg-panel/60 lg:border-l-transparent lg:hover:bg-hover"
+                      ? "bg-panel max-lg:border-b-accent lg:border-l-accent lg:bg-raised"
+                      : "hover:bg-panel/60 max-lg:border-b-transparent lg:border-l-transparent lg:hover:bg-hover"
                   }`}
                 >
                   <span className="flex flex-col">
@@ -384,9 +383,9 @@ export default function App() {
                       {ch === null ? "—" : signedPct(ch)}
                     </span>
                   </span>
-                  <span className="lg:col-start-2 lg:row-start-1">
+                  <span className="lg:col-start-1 lg:row-start-2">
                     <Sparkline
-                      width={44}
+                      width={56}
                       height={18}
                       points={s ? [...s, displayPrice(m)] : []}
                       up={(ch ?? 0) >= 0}
@@ -399,7 +398,7 @@ export default function App() {
         </nav>
 
         {/* Left: instruments and pool risk */}
-        <div className="order-3 flex flex-col gap-px lg:order-none lg:col-start-1 lg:row-start-2 lg:min-h-0 lg:overflow-y-auto">
+        <div className="order-3 flex min-w-0 flex-col gap-px lg:order-none lg:min-h-0 lg:overflow-y-auto">
           <InstrumentsPanel
             key={`instruments:${market.id}`}
             market={market}
@@ -411,7 +410,7 @@ export default function App() {
         </div>
 
         {/* Centre: market header, chart, positions and activity */}
-        <div className="order-1 flex min-w-0 flex-col gap-px lg:order-none lg:row-span-2 lg:min-h-0 lg:overflow-y-auto">
+        <div className="order-1 flex min-w-0 flex-col gap-px lg:order-none lg:min-h-0 lg:overflow-y-auto">
           <section className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 bg-panel px-3 py-2">
             <div className="flex items-center gap-3">
               <div className="flex flex-col">
@@ -554,7 +553,7 @@ export default function App() {
         </div>
 
         {/* Right: order ticket and account */}
-        <div className="order-2 flex min-w-0 flex-col gap-px lg:order-none lg:row-span-2 lg:min-h-0 lg:overflow-y-auto">
+        <div className="order-2 flex min-w-0 flex-col gap-px lg:order-none lg:min-h-0 lg:overflow-y-auto">
           <OrderTicket
             key={market.id + ":" + (wallet.address ?? "")}
             setup={
