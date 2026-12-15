@@ -8,6 +8,25 @@ Hugetail lets you go long or short on tokenized stocks on Solana. Each market po
 
 **Why does the chart end at $82 when the stock is back at $100?** In this example the pool sold shares on the way down, so it held fewer shares during the recovery. You keep your tokens through a rebalance, but they can still lose their entire value.
 
+## The problem
+
+Most people buy a stock and hold it for a long time. Some of them want more exposure to a stock they believe in, so they look at leverage. Then one fear stops them: **a single piece of bad news can wipe out the position overnight**, even if the stock recovers the next week.
+
+Tokenized stocks trade on Solana at all hours, so news can move the price at any time. Normal leverage makes this worse.
+
+- **A short drop can close your position.** With a normal 3× margin long, a fall of about 33% uses all of your deposit. The lender closes the position before that point. If the stock recovers later, you get nothing back.
+- **You must watch the price all the time.** To stay open, you must add collateral or reduce the position yourself, also at night and on weekends.
+- **A short needs stock to borrow.** Someone must lend the stock token, and the lender needs protection if the price jumps.
+
+## Our solution
+
+Hugetail moves the leverage from each user to a shared pool.
+
+- **Bad news does not trigger a personal liquidation.** You hold a token, not a loan, so you can keep it through a drop. When leverage leaves its band, the keeper rebalances the whole pool. You can still lose your full deposit.
+- **Long and Short support each other.** The Short pool borrows its stock from the Long pool.
+- **Earn deposits pay for the leverage.** Earn funds Long, and Leveraged Earn adds a cushion behind Short. In return, both receive yield. Both can lose money after the leveraged side is used up.
+- **Market data drives the pool.** Coingecko prices, liquidity and volatility tell the keeper when to rebalance and how much leverage Short can use.
+
 ## Try the demo
 
 1. Open the [trading terminal](https://hugetail.com/app#keeper) and select **NVDAx**. The shared Surfpool fork can take a minute to start. Choose **Use demo wallet** for 10,000 test USDC and SOL for fees.
