@@ -52,7 +52,7 @@ function keeperMessage(price: Price, outcome: Outcome) {
   if (price === 180)
     return "Even selling all $175 of collateral leaves the pool $5 short of buying the share back. Short and Leveraged Earn holders lose their entire stakes. The long pool faces an unpaid loan.";
   if (outcome === "failed")
-    return `The swap failed. The whole cover rolled back, so the vault still has $175 and the pool still owes one share. The separately published $${price} price and the loss remain.`;
+    return `The buyback failed. The pool still has $175 and owes one share worth ${usd(price, 0)}. Your loss stays the same.`;
   if (price === 160)
     return outcome === "filled"
       ? "The pool spent $160 to return the entire share. Only $15 remains for Leveraged Earn holders. Closing the debt stops further stock losses but cannot restore the $50 short stake."
@@ -126,26 +126,9 @@ export function ShortWalkthrough() {
             if the long pool is healthy and has capacity.
           </p>
           <p className="mt-2">
-            A fresh price that crosses a cover threshold can skip the usual
-            publishing delay. Below 130% collateral the keeper aims for 160%.
-            When short equity is nearly gone it tries to close the entire loan.
-          </p>
-        </details>
-        <details className="border-t pt-4">
-          <summary className="cursor-pointer font-medium text-fg">
-            How does a flash cover work?
-          </summary>
-          <p className="mt-2">
-            The keeper publishes the new price first. In a separate Solana
-            transaction, the program checks the trigger and releases USDY, a
-            venue swaps it for stock, and the program measures the stock
-            returned before reducing debt. If any step fails, the cover rolls
-            back.
-          </p>
-          <p className="mt-2">
-            When buying stock is expensive, the program can instead accept USDC
-            for the long pool, including a fee. The long pool then holds cash
-            for that portion of the loan.
+            If collateral falls below 130% of the debt, the keeper tries to
+            bring it back to 160%. If short holders have almost nothing left,
+            it tries to repay the whole loan.
           </p>
         </details>
       </div>
@@ -234,7 +217,7 @@ export function ShortWalkthrough() {
               onClick={() => setOutcome("filled")}
               className="h-11 bg-fg px-4 text-panel hover:opacity-85"
             >
-              {outcome === "failed" ? "Retry" : "Run"} ${cover} cover
+              {outcome === "failed" ? "Retry" : "Simulate"} ${cover} buyback
             </button>
           )}
           {canCover && outcome === "pending" && (
@@ -243,7 +226,7 @@ export function ShortWalkthrough() {
               onClick={() => setOutcome("failed")}
               className="h-11 border px-4 hover:bg-hover"
             >
-              Fail swap
+              What if it fails?
             </button>
           )}
           {(!canCover || outcome !== "pending") && (
@@ -265,7 +248,7 @@ export function ShortWalkthrough() {
           <a href="/app#keeper" className="underline">
             keeper log
           </a>{" "}
-          shows flash covers settled with test tokens. See the{" "}
+          shows how the pool rebalances with test tokens. See the{" "}
           <a href="/app#yield" className="underline">
             yield breakdown
           </a>{" "}
