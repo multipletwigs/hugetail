@@ -1,6 +1,19 @@
 import type { ReactNode } from "react";
 import { useTickDirection } from "./hooks";
 
+export function DataCredit() {
+  return (
+    <a
+      href="https://www.coingecko.com/en/api"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="whitespace-nowrap underline underline-offset-2 hover:text-fg"
+    >
+      Powered by Coingecko API
+    </a>
+  );
+}
+
 /** A terminal pane: flat, edge to edge, separated from its neighbours by hairlines. */
 export function Panel({
   title,

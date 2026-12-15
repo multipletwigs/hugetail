@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { subscribeState, type AppState } from "./api";
-import { num } from "./format";
+import { subscribeState, type AppState, type PoolHealth } from "./api";
+import { age, num } from "./format";
+import { useNow } from "./hooks";
 import { ProtocolAnimation } from "./ProtocolAnimation";
-import { BandGauge, Logo } from "./ui";
+import { BandGauge, DataCredit, Logo } from "./ui";
 
 const APP_URL = "/app";
 
@@ -130,8 +131,72 @@ const CONTROLS = [
   },
 ];
 
+function PoolGauge({
+  name,
+  pool,
+  leverage,
+  target,
+  children,
+}: {
+  name: "Long" | "Short";
+  pool: PoolHealth;
+  leverage: number | null;
+  target: number;
+  children: ReactNode;
+}) {
+  return (
+    <figure className="bg-panel p-6 sm:p-8">
+      <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="font-display text-[20px] font-medium">
+          {name} pool
+        </span>
+        <span className="text-sm text-dim">
+          Target <span className="num">{pool.targetCrPct}%</span>
+        </span>
+      </figcaption>
+      <div className="mt-5 flex items-baseline justify-between gap-2">
+        <span className="text-sm text-dim">Collateral ratio</span>
+        <span className="num text-2xl font-medium">
+          {pool.crPct === null ? "—" : `${num(pool.crPct, 1)}%`}
+        </span>
+      </div>
+      <div className="mt-3">
+        <BandGauge
+          value={pool.crPct}
+          lower={pool.lowerCrPct}
+          target={pool.targetCrPct}
+          upper={pool.upperCrPct}
+        />
+      </div>
+      <div className="mt-6 flex flex-wrap items-baseline justify-between gap-2 border-y py-2.5 text-sm">
+        <span className="text-dim">Leverage</span>
+        <span>
+          <span className="num">
+            {leverage === null ? "—" : `${num(leverage)}×`}
+          </span>
+          <span className="text-muted">
+            {" / "}
+            <span className="num">{num(target)}×</span> target
+          </span>
+        </span>
+      </div>
+      <p className="mt-5 text-[15px] leading-relaxed text-dim">{children}</p>
+    </figure>
+  );
+}
+
+function FeedStatus({ ts, live }: { ts: number; live: boolean }) {
+  const now = useNow();
+  return live && now / 1000 - ts <= 60 ? (
+    <span className="text-up">Live</span>
+  ) : (
+    <>Updated {age(ts, now)} ago</>
+  );
+}
+
 export default function Landing() {
   const [state, setState] = useState<AppState | null>(null);
+  const [live, setLive] = useState(false);
   useEffect(() => {
     document.title =
       "Hugetail · Leveraged tokenized stocks without margin calls";
@@ -139,17 +204,23 @@ export default function Landing() {
     if (window.location.hash) {
       document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
     }
-    return subscribeState(setState, () => {});
+    return subscribeState(setState, setLive);
   }, []);
 
-  const markets = state?.markets ?? [];
-  const first = markets[0];
-  const gauge = first?.longPool ?? {
+  const first = state?.markets[0];
+  const long = first?.longPool ?? {
     crPct: 150,
     lowerCrPct: 135,
     targetCrPct: 150,
     upperCrPct: 165,
   };
+  const short = first?.shortPool ?? {
+    crPct: 175,
+    lowerCrPct: 150,
+    targetCrPct: 175,
+    upperCrPct: 205,
+  };
+  const longTarget = long.targetCrPct / (long.targetCrPct - 100);
 
   return (
     <div className="min-h-screen bg-panel text-[16px] text-fg">
@@ -243,34 +314,60 @@ export default function Landing() {
         <Section
           id="rebalancing"
           title="How the keeper manages leverage."
-          lead="CoinGecko powers Hugetail’s price feed for tokenized stocks. The keeper uses those prices to track each pool’s leverage. When leverage moves outside its target range, the keeper rebalances the pool without issuing individual margin calls."
+          lead="Hugetail’s keeper uses Coingecko prices to check both pools’ collateral ratios. It rebalances the pools without issuing individual margin calls."
         >
-          <figure className="border p-6 sm:p-8">
-            <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-[15px] font-medium">
-                Long pool collateral band
-                {first ? ` · ${first.symbol}, live` : ""}
-              </span>
-              <span className="num text-[15px]">
-                {gauge.crPct === null ? "—" : `${num(gauge.crPct, 1)}%`}
-              </span>
-            </figcaption>
-            <div className="mt-5">
-              <BandGauge
-                value={gauge.crPct}
-                lower={gauge.lowerCrPct}
-                target={gauge.targetCrPct}
-                upper={gauge.upperCrPct}
-              />
-            </div>
-            <p className="mt-5 max-w-2xl text-[14px] leading-relaxed text-dim">
-              The long pool targets 150% collateral, which gives about 3×
-              leverage. It does nothing while the ratio stays between 135% and
-              165%. Below the band the keeper sells stock into a cash buffer to
-              return toward 150%. Above it, the keeper buys stock back with that
-              buffer, if there is one.
-            </p>
-          </figure>
+          <div className="mb-2 flex flex-wrap justify-between gap-2 text-sm text-muted">
+            <span>
+              {first ? (
+                <>
+                  <span className="font-medium text-fg">{first.symbol}</span>
+                  {" · "}
+                  {first.price.shockPct ? (
+                    "Simulated move"
+                  ) : (
+                    <FeedStatus ts={first.price.updatedTs} live={live} />
+                  )}
+                </>
+              ) : (
+                "Example ratios and leverage"
+              )}
+            </span>
+            {first && <DataCredit />}
+          </div>
+          <div className="grid gap-px border bg-line sm:grid-cols-2">
+            <PoolGauge
+              name="Long"
+              pool={long}
+              leverage={
+                first?.tranches.long.navUsd === 0
+                  ? null
+                  : (first?.tranches.long.leverage ?? longTarget)
+              }
+              target={longTarget}
+            >
+              At {long.targetCrPct}% collateral, Long has about{" "}
+              {Number(longTarget.toFixed(2))}× leverage. If the ratio falls
+              below {long.lowerCrPct}%, the keeper sells shares to raise cash.
+              Above {long.upperCrPct}%, it uses available cash to buy shares. In
+              between, it leaves the pool alone.
+            </PoolGauge>
+            <PoolGauge
+              name="Short"
+              pool={short}
+              leverage={
+                first?.tranches.short.navUsd === 0
+                  ? null
+                  : (first?.tranches.short.leverage ?? 2)
+              }
+              target={first?.tranches.short.targetLeverage ?? 2}
+            >
+              Short targets ${short.targetCrPct} in collateral for every $100 of
+              stock it owes. The keeper checks that ratio for emergencies.
+              Higher volatility lowers the leverage target. If leverage rises
+              above its range, the keeper buys back shares to reduce debt. Below
+              the range, it can borrow and sell more shares within pool limits.
+            </PoolGauge>
+          </div>
         </Section>
 
         <Section
@@ -298,8 +395,8 @@ export default function Landing() {
               </h2>
               <p className="mt-2 max-w-xl text-[16px] leading-relaxed text-dim">
                 Hugetail is an unaudited prototype. It runs on test clusters,
-                such as Solana devnet or a local Surfpool fork, or in paper mode.
-                Deposits are held in USDC. The demo uses oracle prices to
+                such as Solana devnet or a local Surfpool fork, or in paper
+                mode. Deposits are held in USDC. The demo uses oracle prices to
                 simulate stock positions and yield on collateral.
               </p>
             </div>

@@ -29,7 +29,7 @@ import {
 } from "./panels";
 import { PriceChart } from "./PriceChart";
 import { displayPrice, trancheInfo, type TradingAccount } from "./trading";
-import { Logo, Sparkline, Tag, Ticking } from "./ui";
+import { DataCredit, Logo, Sparkline, Tag, Ticking } from "./ui";
 import { useWalletAccount } from "./useWalletAccount";
 import { WalletButton } from "./WalletButton";
 import { DemoStart, FaucetButton } from "./WalletFunding";
@@ -617,7 +617,7 @@ export default function App() {
 
       {/* Status bar */}
       <footer className="flex h-6 shrink-0 items-center justify-between gap-4 border-t bg-panel px-3 text-[11px] text-dim">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 sm:gap-4">
           <span className="flex items-center gap-1.5">
             <span
               className={`h-1.5 w-1.5 rounded-full ${live ? "pulse-dot bg-up" : "bg-accent"}`}
@@ -627,11 +627,11 @@ export default function App() {
           <span className="text-muted">
             {chain ? `Cluster ${chain.cluster}` : "Paper trading · no chain"}
           </span>
-          <span className="hidden text-muted sm:inline">
-            Data by CoinGecko{p.source === "coingecko-pro" ? " Pro" : ""}
-          </span>
+          <DataCredit />
         </div>
-        <Clock />
+        <div className="hidden sm:block">
+          <Clock />
+        </div>
       </footer>
     </div>
   );
