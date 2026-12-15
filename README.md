@@ -38,7 +38,7 @@ Each market has two pools and four tokens. Here’s how the money moves in NVDAx
 
 ### When the keeper trades
 
-[![NVDAx Long at 168.3% collateral and 2.46× exposure alongside Short at 171.6% and 1.77×](docs/screenshots/rebalancing.png)](https://hugetail.com/#rebalancing)
+[![NVDAx Long and Short gauges show each pool’s collateral ratio, current leverage and target leverage](docs/screenshots/rebalancing.png)](https://hugetail.com/#rebalancing)
 
 **Long** targets 150% collateral, or about 3× exposure. Below 135% the keeper sells stock for USDC. Above 165% it buys stock with available USDC. A higher collateral ratio means lower leverage. With no spare cash, Long can stay above the band and below 3× even while the keeper is running.
 

@@ -268,11 +268,12 @@ export default function Landing() {
               <h1 className="font-display text-[40px] leading-[1.08] font-medium tracking-[-0.03em] sm:text-[52px]">
                 Leveraged stock exposure, without margin calls.
               </h1>
-              <p className="mt-6 max-w-xl text-[18px] leading-relaxed text-dim">
-                Hugetail turns a tokenized stock on Solana into four tokens: a
-                leveraged long, a leveraged short and two yield tranches. The
-                pools rebalance themselves, so no holder is liquidated
-                individually.
+              <p className="mt-6 font-display text-[21px] leading-snug font-medium tracking-[-0.02em] text-balance sm:text-[24px]">
+                The leveraged ETF experience, on Solana.
+              </p>
+              <p className="mt-3 max-w-xl text-[18px] leading-relaxed text-dim">
+                Go long or short on tokenized stocks, or earn yield by providing
+                capital to the pools.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <ButtonLink href={APP_URL} primary>
@@ -314,7 +315,7 @@ export default function Landing() {
         <Section
           id="rebalancing"
           title="How the keeper manages leverage."
-          lead="Hugetail’s keeper uses Coingecko prices to check both pools’ collateral ratios. It rebalances the pools without issuing individual margin calls."
+          lead="Most leveraged ETFs reset daily. Hugetail’s keeper uses Coingecko prices to decide when to rebalance each pool. It checks Long’s collateral ratio against a fixed range and Short’s leverage against a range that shifts with volatility."
         >
           <div className="mb-2 flex flex-wrap justify-between gap-2 text-sm text-muted">
             <span>
