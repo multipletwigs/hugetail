@@ -366,7 +366,7 @@ export class MarketKeeper {
     observedAtMs = Date.now(),
     detectedAtMs = Date.now()
   ): Promise<void> {
-    const rwa = this.cfg.tokens.rwa.symbol
+    const rwa = this.cfg.symbol
 
     const longPlan = computeLongRebalance(this.market)
     if (longPlan.kind !== "none") {
@@ -745,7 +745,7 @@ export class MarketKeeper {
       walletTrading: this.bridge?.trading !== undefined,
       symbol: this.cfg.symbol,
       name: this.cfg.name,
-      rwaToken: this.cfg.tokens.rwa.symbol,
+      rwaToken: this.cfg.symbol,
       price: {
         oracleUsd: toNum(m.oraclePriceE6),
         dexUsd: toNum(m.dexPriceE6),

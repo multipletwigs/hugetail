@@ -19,6 +19,7 @@ const state = await read("/api/state")
 assert.equal(state.chain.cluster, "surfpool")
 assert.equal(state.chain.rpcUrl, undefined)
 assert.equal(state.markets.length, 8)
+for (const market of state.markets) assert.equal(market.rwaToken, market.symbol, market.id)
 assert.ok(state.markets.every(m => m.coverMode === "atomic" && m.mode === "onchain" && m.walletTrading))
 console.log("All eight markets have wallets and atomic coverage")
 if (exercise) {
@@ -33,7 +34,7 @@ if (exercise) {
       const fill = after.coverMetrics[0]
       if (fill?.outcome === "filled" && fill.txSignature && fill.txSignature !== before.coverMetrics[0]?.txSignature) {
         assert.ok(fill.filledRwa > 0)
-        console.log("Atomic cover repaid", fill.filledRwa, "fNVDA")
+        console.log("Atomic cover repaid", fill.filledRwa, after.symbol)
         break
       }
       await wait(1000)
