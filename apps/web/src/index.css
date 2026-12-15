@@ -154,7 +154,29 @@
   animation: pulse-dot 1.6s ease-in-out infinite;
 }
 
+/* An endless row of names: see LogoStrip.tsx. It pauses under the pointer. */
+.marquee {
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+}
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 60s linear infinite;
+}
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
   .flash-up,
   .flash-down,
   .pulse-dot {

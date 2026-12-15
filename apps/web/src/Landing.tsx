@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { subscribeState, type AppState, type PoolHealth } from "./api";
 import { age, num } from "./format";
 import { useNow } from "./hooks";
+import { HeroWaves } from "./HeroWaves";
+import { LogoStrip } from "./LogoStrip";
 import { ProtocolAnimation } from "./ProtocolAnimation";
 import { BandGauge, DataCredit, Logo } from "./ui";
 
@@ -262,7 +264,8 @@ export default function Landing() {
       </header>
 
       <main>
-        <section className={`py-16 lg:py-24 ${FULL_SCREEN}`}>
+        <section className={`relative isolate overflow-hidden py-16 lg:py-12 ${FULL_SCREEN}`}>
+          <HeroWaves />
           <Container className="grid items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14">
             <div>
               <h1 className="font-display text-[40px] leading-[1.08] font-medium tracking-[-0.03em] sm:text-[52px]">
@@ -285,6 +288,9 @@ export default function Landing() {
             <div id="how" className="scroll-mt-20">
               <ProtocolAnimation />
             </div>
+          </Container>
+          <Container className="mt-14 lg:mt-16">
+            <LogoStrip />
           </Container>
         </section>
 
