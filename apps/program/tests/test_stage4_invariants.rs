@@ -68,7 +68,7 @@ fn assert_all_invariants(m: &Market, label: &str) {
         "[{label}] SHORT BAD DEBT: vault_usd={vault_usd} < debt_usd={debt_usd}"
     );
 
-    // 4. Leveraged Earn (`mUSDC`) claim including accrued yield remains covered
+    // 4. Leveraged Earn (`xhtUSD`) claim including accrued yield remains covered
     let total_short_eq = vault_usd - debt_usd;
     let mezz_liab = mezz_liability_usd(m).unwrap();
     assert!(
@@ -223,7 +223,7 @@ fn test_stage4_real_stress_replay_and_bank_run_invariants() {
     );
     assert!(
         m_after_replay.mezz_index_e6 > PRICE_SCALE,
-        "expected Leveraged Earn mUSDC index to earn positive yield!"
+        "expected Leveraged Earn xhtUSD index to earn positive yield!"
     );
     assert!(
         target_short_leverage_bps(m_after_replay.ewma_var_e12) <= 20_000,

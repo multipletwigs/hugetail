@@ -399,7 +399,7 @@ pub fn apply_close_short(market: &mut Market, shares: u64) -> Result<u64> {
     Ok(payout_usd)
 }
 
-/// Deposit USDC into Leveraged Earn (`mUSDC`) at live `mezz_nav_e6`.
+/// Deposit USDC into Leveraged Earn (`xhtUSD`) at live `mezz_nav_e6`.
 pub fn apply_deposit_mezz(market: &mut Market, usdc_amount: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
@@ -441,7 +441,7 @@ pub fn apply_deposit_mezz(market: &mut Market, usdc_amount: u64) -> Result<u64> 
     Ok(shares_out)
 }
 
-/// Withdraw USDC from Leveraged Earn (`mUSDC`) at live `mezz_nav_e6`.
+/// Withdraw USDC from Leveraged Earn (`xhtUSD`) at live `mezz_nav_e6`.
 /// With active debt, withdrawals must leave the short pool at or above `short_lower_cr_bps` (150%).
 pub fn apply_withdraw_mezz(market: &mut Market, mezz_shares: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);

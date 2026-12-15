@@ -27,7 +27,7 @@ pub const SYSVAR_INSTRUCTIONS_ID: Address =
 /// Tranche shares and USDC all use 6 decimals, matching `PRICE_SCALE`.
 pub const SHARE_DECIMALS: u8 = 6;
 
-/// Fixed-point scale for USD prices and 6-decimal token amounts (RWA, USDC, USDY, htUSD, mUSDC, long & short junior shares).
+/// Fixed-point scale for USD prices and 6-decimal token amounts (RWA, USDC, USDY, htUSD, xhtUSD, long & short junior shares).
 pub const PRICE_SCALE: u64 = 1_000_000;
 
 /// Scale for on-chain EWMA daily variance (1e12 = 1.0 daily variance).
@@ -42,7 +42,7 @@ pub const DEFAULT_LOWER_CR_BPS: u64 = 13_500;
 pub const DEFAULT_UPPER_CR_BPS: u64 = 16_500;
 
 /// Default Short Mirror Pool bands:
-/// 175% Pool CR = 25% Leveraged Earn (`mUSDC`) + 50% Short Junior -> 2.0x Short Junior leverage,
+/// 175% Pool CR = 25% Leveraged Earn (`xhtUSD`) + 50% Short Junior -> 2.0x Short Junior leverage,
 /// surviving up to +50% moves before Junior wipeout and +75% before Senior impairment.
 pub const DEFAULT_SHORT_TARGET_CR_BPS: u64 = 17_500;
 pub const DEFAULT_SHORT_LOWER_CR_BPS: u64 = 15_000;
@@ -70,7 +70,7 @@ pub const DEFAULT_LONG_LEVERAGE_FEE_BPS: u64 = 600;
 /// Proportional waterfall eliminates the fixed-rate break-even cliff when T-bill yields fall!
 pub const DEFAULT_CARRY_RATE_BPS: u64 = 5_000;
 
-/// Priority Leveraged Earn (`mUSDC`) share of realized USDY T-bill appreciation (35% = 3,500 bps).
+/// Priority Leveraged Earn (`xhtUSD`) share of realized USDY T-bill appreciation (35% = 3,500 bps).
 /// At 175% Short CR & 4.5% T-bill yield -> ~11% APR to Leveraged Earn, ~3.9% on debt to Seniors, +2.4% net carry to Short Juniors;
 /// at 2.0% T-bill yield -> ~4.9% APR to Leveraged Earn, ~1.75% to Seniors, +1.05% net carry to Short Juniors (never negative!).
 pub const DEFAULT_MEZZ_YIELD_BPS: u64 = 3_500;

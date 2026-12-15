@@ -149,7 +149,7 @@ pub fn senior_nav_e6(market: &Market) -> Result<u64> {
     Ok(market.senior_index_e6.min(tvl_per_share))
 }
 
-/// Total Leveraged Earn (`mUSDC`) claim in USD, including accrued yield.
+/// Total Leveraged Earn (`xhtUSD`) claim in USD, including accrued yield.
 pub fn mezz_liability_usd(market: &Market) -> Result<u64> {
     rwa_to_usd(market.short_mezz_supply, market.mezz_index_e6)
 }
@@ -280,7 +280,7 @@ pub fn short_cr_bps(market: &Market) -> Result<u64> {
 
 /// Gross USDC still needed to reach the short collateral target. Count the
 /// entire vault, including existing Earn capital. Do not sell new protection
-/// against losses already borne by outstanding mUSDC.
+/// against losses already borne by outstanding xhtUSD.
 pub fn mezz_deposit_capacity_usd(market: &Market) -> Result<u64> {
     let debt = rwa_to_usd(market.short_rwa_debt, market.oracle_price_e6)?;
     let vault = short_vault_usd(market)?;
@@ -733,7 +733,7 @@ pub struct AccrualBreakdown {
 ///   1. Elapsed time is capped at `MAX_ACCRUAL_ELAPSED_SECS` (7 days) per call.
 ///   2. Short Pool T-bill appreciation (`usdy_price_e6 - last_accrued_usdy_price_e6`) is split proportionally:
 ///        - `carry_rate_bps` (50%) -> Senior `htUSD` (transferred in USDY shares net of swap slippage, capped at surplus/2)
-///        - `mezz_yield_bps` (35%) -> Leveraged Earn `mUSDC` (`mezz_index_e6`, bounded by actual Short equity)
+///        - `mezz_yield_bps` (35%) -> Leveraged Earn `xhtUSD` (`mezz_index_e6`, bounded by actual Short equity)
 ///        - Remainder (15%) -> Short Junior (stays positive at ANY positive T-bill rate!)
 ///   3. Long Pool buffer `B` earns real T-bill appreciation (`usdy_price_e6` growth), and Long Junior pays
 ///      `long_leverage_fee_bps` (6% APR) ONLY on the net stock-financed Senior claim `(S - B)`.
@@ -856,7 +856,7 @@ pub fn compute_yield_accruals(market: &Market, now_ts: i64) -> Result<AccrualBre
         market.senior_index_e6
     };
 
-    // 3. Leveraged Earn `mUSDC` priority share of realized T-bill rebate (35% of real USDY gain, bounded by Short equity)
+    // 3. Leveraged Earn `xhtUSD` priority share of realized T-bill rebate (35% of real USDY gain, bounded by Short equity)
     let new_mezz_index_e6 = if usdy_gain_usd > 0
         && market.short_mezz_supply > 0
         && market.mezz_yield_bps > 0

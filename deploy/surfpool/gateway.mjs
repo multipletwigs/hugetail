@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 
 const files = new Map();
-for (const name of ["index.html", "icon.svg", "hugetail-and-hylo.html",
+for (const name of ["index.html", "icon.svg",
   ...readdirSync("public/assets").map(n => "assets/" + n)]) {
   files.set("/" + name, readFileSync("public/" + name));
 }

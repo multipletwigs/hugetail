@@ -228,7 +228,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     let m_carry = decode_market(&svm.get_account(&market_pda).unwrap().data);
     assert!(m_carry.senior_index_e6 > PRICE_SCALE, "htUSD Senior index must appreciate!");
-    assert!(m_carry.mezz_index_e6 > PRICE_SCALE, "mUSDC Leveraged Earn index must appreciate!");
+    assert!(m_carry.mezz_index_e6 > PRICE_SCALE, "xhtUSD Leveraged Earn index must appreciate!");
     assert!(m_carry.accrued_carry_usdc > m_after_short.accrued_carry_usdc);
 
     // 6. Dynamic liquidity-derived caps (`update_caps`): tighten per-deposit cap to $2k -> $3k deposit rejects, $1k succeeds!

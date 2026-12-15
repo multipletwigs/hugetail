@@ -48,7 +48,7 @@ export type Tranche = "long" | "short" | "senior" | "mezz"
 export type Side = "buy" | "sell"
 
 export const SENIOR_TOKEN = "htUSD"
-export const MEZZ_TOKEN = "mUSDC"
+export const MEZZ_TOKEN = "xhtUSD"
 
 export interface PriceTick {
   /** Unix seconds. */

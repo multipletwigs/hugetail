@@ -104,7 +104,7 @@ const TRANCHES = [
   },
   {
     pool: "Short pool",
-    token: "mUSDC",
+    token: "xhtUSD",
     name: "Leveraged Earn",
     tone: "text-dim",
     terms: "35% of T-bill yield",
@@ -253,12 +253,6 @@ export default function Landing() {
           lead="Your $50 buys the entire short position in this example. The pool owes one $100 share, so you start at 2× exposure. Change the price to see when the keeper, an automated trader, steps in."
         >
           <ShortWalkthrough />
-          <a
-            className="mt-6 inline-block text-sm font-medium underline underline-offset-4"
-            href="/hugetail-and-hylo.html"
-          >
-            Compare Hugetail and Hylo on Solana →
-          </a>
         </Section>
 
         <Section
