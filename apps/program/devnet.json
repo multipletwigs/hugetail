@@ -1,0 +1,39 @@
+{
+  "program": "EU3PMsPthMybn8zjZQh9CwsyK9GapPLcj6J1JfvSwebz",
+  "keeper": "ApiHPBrS3R9qgC1yZEnqwu68LwViPYnskFc3cgcGFs2C",
+  "usdcMint": "DaAoL2zPBC4bu6BU3EU2pSadeZ61QP5Ys6WSFwRrcau5",
+  "markets": {
+    "NVDAx": {
+      "mint": "4BqKwzXR9WswCKqLjyBwjW9MuXkFSojYaT6oihNaUAsy",
+      "market": "B4U1JBR9LbT3TkJ2bLcu1mdnNba4RUdNf5muCzVJ4RQd"
+    },
+    "AAPLx": {
+      "mint": "74MjFZS4c7Yqn2FxN2qrbxSakjikzM2T6NZAzGaUcrgw",
+      "market": "DkwSAE147vWc3orjsBmMcbpFGWH5G3sixDsPDcDzGcZX"
+    },
+    "TSLAx": {
+      "mint": "3iEffkkGUfa6QgJHjPgVRw1mFBPC1tr8gkM9hpYimLgM",
+      "market": "6JiYUMstEu7PuebYgehMs3nEgWZsZvikEgNuvPHCQQh8"
+    },
+    "SPYx": {
+      "mint": "A38fDsZcYaqHaFfLbGxumf82bU8hD6zC7pemqWhtVjf6",
+      "market": "GWyeF4Ux2mGJGKUwQbv4mppSrQ6MPfxxPpsyVyawmZp4"
+    },
+    "QQQx": {
+      "mint": "H12GqqfDp4rRe1HyLhrKegF2prYjSAqCrjJfA2LN6hvR",
+      "market": "7EX3UMwC3akD8LAPCLvmcakvQKsR3CW3CHRGckxy1NQB"
+    },
+    "GOOGLx": {
+      "mint": "H914LRxXurXoyhRW3mbWNwbbpQUCjDhEqPR6B3Wb52qp",
+      "market": "BeoZBkgTcKtkuWiqvzSa2JVDPJCF5bo9ihbsiFgxm1oC"
+    },
+    "METAx": {
+      "mint": "42yaYM3JeAvtwJRbJ2RkTKEpw3D7Qrae1z1baSZXGFMZ",
+      "market": "Daic43rnsCnB2UPWhayG8o28qjVyb86vsCcR2Lj1X12b"
+    },
+    "CRCLx": {
+      "mint": "HvwK8gJrKon1hSGZhZKLJiLMBsMx94MpEppK8N3sFM7T",
+      "market": "4svzwZC8WvBmVmnKNCENjazAcbXhk58hhUv2suWGPeoT"
+    }
+  }
+}

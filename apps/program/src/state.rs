@@ -80,7 +80,7 @@ pub struct Market {
     pub senior_mint: Address,
     pub long_mint: Address,
     pub short_mint: Address,
-    /// Mezzanine share mint; the default address until `enable_trading` has run.
+    /// Leveraged Earn share mint; the default address until `enable_trading` has run.
     pub mezz_mint: Address,
 
     // Flags & bump (8 bytes total)
@@ -91,4 +91,33 @@ pub struct Market {
     /// Decimals of the RWA mint, read from the mint when the market is created.
     pub rwa_decimals: u8,
     pub _reserved: [u8; 3],
+}
+
+/// Companion PDA (`[b"cover_vaults", market]`) that holds the market's physical inventory vault
+/// addresses (`rwa_vault`, `usdy_vault`) and transient snapshot state during an atomic
+/// `begin_short_cover -> [DEX swap] -> finalize_short_cover` transaction.
+/// Keeping this separate preserves the exact 624B `Market` layout.
+#[account]
+pub struct CoverVaults {
+    pub market: Address,
+    pub usdy_mint: Address,
+    pub rwa_vault: Address,
+    pub usdy_vault: Address,
+    pub keeper: Address,
+
+    pub proposed_rwa: u64,
+    pub max_allowed_rwa: u64,
+    pub max_usdy_spend: u64,
+    pub min_out: u64,
+    pub pre_rwa_raw: u64,
+    pub pre_usdy_raw: u64,
+    pub pre_usdc_raw: u64,
+    pub settle_px_e6: u64,
+    pub fee_bps: u64,
+
+    /// 0 = idle, 1 = DEX cover in flight, 2 = internal USDC settle in flight.
+    pub in_flight: u8,
+    pub bump: u8,
+    pub rwa_decimals: u8,
+    pub _reserved: [u8; 5],
 }

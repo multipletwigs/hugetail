@@ -36,13 +36,19 @@ pub fn handle_publish_price(
     }
 
     let clock = Clock::get()?;
-    let effective_ts = if clock.unix_timestamp > 0 {
-        clock.unix_timestamp
-    } else {
-        timestamp
-    };
+    let max_staleness_secs = (((market.max_staleness_slots as i64) * 2) / 5).max(1);
+    // `timestamp` is the upstream source observation timestamp (Unix seconds).
+    // Repeatedly publishing the same cached price (`timestamp <= market.oracle_updated_ts`) or
+    // publishing an already-stale observation MUST fail and must NEVER refresh `oracle_updated_slot`.
+    require!(timestamp > 0, ErrorCode::StaleOracle);
+    require!(timestamp > market.oracle_updated_ts, ErrorCode::StaleOracle);
+    if clock.unix_timestamp > 0 {
+        let obs_age_secs = clock.unix_timestamp.saturating_sub(timestamp);
+        require!(obs_age_secs <= max_staleness_secs, ErrorCode::StaleOracle);
+        require!(timestamp <= clock.unix_timestamp + 30, ErrorCode::StaleOracle);
+    }
 
-    let elapsed = effective_ts.saturating_sub(market.oracle_updated_ts);
+    let elapsed = timestamp.saturating_sub(market.oracle_updated_ts);
     market.ewma_var_e12 = update_ewma_var(
         market.ewma_var_e12,
         market.oracle_price_e6,
@@ -55,7 +61,7 @@ pub fn handle_publish_price(
     market.dex_impact_bps = dex_impact_bps;
     market.dex_quote_live = if dex_quote_live { 1 } else { 0 };
     market.usdy_swap_slip_bps = usdy_swap_slip_bps;
-    market.oracle_updated_ts = effective_ts;
+    market.oracle_updated_ts = timestamp;
     market.oracle_updated_slot = clock.slot;
     market.price_update_count = market
         .price_update_count

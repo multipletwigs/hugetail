@@ -101,12 +101,37 @@ export interface Market {
     rwaDebt: number;
     rwaDebtUsd: number;
     mezzLiabilityUsd: number;
+    earnCapacityUsd: number;
+    shortCapacityUsd: number;
+    shortSupply: number;
     borrowUtilizationPct: number;
   };
   caps: { maxTradeUsd: number; maxLongTvlUsd: number; maxShortDebtUsd: number };
   /** The latest price tick; the chart appends these to its history as they stream in. */
   tick: PriceTick;
   events: KeeperEvent[];
+  yieldBreakdown: {
+    usdyPrice: number;
+    eligibleGainUsd: number;
+    financedUsd: number;
+    shortSharePct: number;
+    lastCredit: {
+      ts: number;
+      seniorPerToken: number;
+      leveragedPerToken: number;
+    } | null;
+  };
+  coverMode: "atomic" | "book";
+  coverMetrics: {
+    id: string;
+    route: "dex" | "internal" | "legacy_rebalance";
+    outcome: "filled" | "retried_filled" | "race_lost" | "failed_swap";
+    attempts: number;
+    filledRwa: number;
+    usdySpent?: number;
+    confirmedAtMs: number;
+    txSignature?: string;
+  }[];
 }
 
 export interface Position {
@@ -130,6 +155,7 @@ export interface Account {
 }
 
 export interface AppState {
+  usdyYield: { apyPct: number; fetchedAt: number } | null;
   markets: Market[];
   /** Set when the markets are live on a cluster; trades are then signed by the user's wallet. */
   chain: {
@@ -143,6 +169,7 @@ export interface AppState {
 }
 
 export interface WalletPosition {
+  costUsd: number | null;
   market: string;
   symbol: string;
   tranche: Tranche;
@@ -153,6 +180,8 @@ export interface WalletPosition {
 
 export interface WalletBalances {
   address: string;
+  /** Unix milliseconds of the next allowed faucet request, or zero if unused. */
+  faucetReadyAt: number;
   sol: number;
   /** Test USDC. */
   usdc: number;
@@ -210,6 +239,16 @@ export async function fetchCandles(
     { signal }
   );
   return parse<CandleSeries>(res);
+}
+
+/** Persistent demo override on the local test market. Zero resumes the feed. */
+export async function setDemoShock(market: string, shockPct: number) {
+  const response = await fetch("/api/shock", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ market, shockPct }),
+  });
+  return parse<AppState>(response);
 }
 
 /** A buy spends `amount` USD; a sell burns `amount` shares. */

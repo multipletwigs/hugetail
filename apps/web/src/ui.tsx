@@ -76,12 +76,14 @@ export function Row({
 /** A tight segmented control. */
 export function Segmented<T extends string>({
   options,
+  columns = options.length,
   value,
   onChange,
   label,
   tone,
 }: {
   options: { value: T; label: ReactNode }[];
+  columns?: number;
   value: T;
   onChange: (value: T) => void;
   label: string;
@@ -94,7 +96,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       className="grid gap-px rounded-sm bg-line p-px"
       style={{
-        gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
+        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
       }}
     >
       {options.map((o) => {

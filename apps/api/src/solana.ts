@@ -41,6 +41,9 @@ import {
 import { readFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { resolve } from "node:path"
+import { walletCostReader } from "./positionCost.ts"
+import { prepareSurfpoolCover } from "./flashCover.ts"
+import type { AtomicCoverExecutor } from "./keeper.ts"
 import type { MarketState } from "./engine.ts"
 import {
   PROGRAM_ID,
@@ -218,7 +221,10 @@ const PROGRAM_ERRORS = [
   "An account does not match this market",
   "Trading is already enabled",
   "The price moved too far while you were signing; try again",
-  "That account is not the program's ProgramData"
+  "That account is not the program's ProgramData",
+  "Atomic cover must be paired with finalize_short_cover in the same transaction",
+  "An atomic short cover is already in flight",
+  "Leveraged Earn capacity changed. Check the latest available amount."
 ]
 
 /** Turns a failed preflight into a sentence a trader can act on. */
@@ -244,6 +250,7 @@ export interface Chain {
   /** "devnet", "localnet", "mainnet-fork" or "custom", for display and explorer links. */
   readonly cluster: string
   readonly keeperAddress: Address
+  prepareCover?: (trading: MarketChainInfo, market: MarketState) => Promise<AtomicCoverExecutor>
   /** Signs and confirms a transaction paid for by the keeper. */
   send(instructions: Instruction[]): Promise<string>
   /** The raw data of each account, or null where it does not exist. */
@@ -251,6 +258,7 @@ export interface Chain {
   /** Token amounts (raw units) held by each token account; 0 where it does not exist. */
   tokenAmounts(tokenAccounts: Address[]): Promise<bigint[]>
   solBalance(owner: Address): Promise<bigint>
+  positionCost: ReturnType<typeof walletCostReader>
   /**
    * Tops a wallet up with fee SOL when it is nearly empty and gives it `usdcAmount` test USDC:
    * minted on a test cluster, set with a cheatcode on a mainnet fork (real USDC cannot be minted).
@@ -300,7 +308,11 @@ export async function tryCreateChain(): Promise<Chain | undefined> {
   })
   // The keeper sets prices and hands out test USDC: it must never run against mainnet. A Surfpool
   // fork of mainnet reports mainnet's genesis hash too, but answers Surfpool's own RPC methods.
-  const fork = (await rpc.getGenesisHash().send()) === MAINNET_GENESIS
+  const genesis = await rpc.getGenesisHash().send()
+  if (host.includes("devnet") && genesis !== "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG") {
+    throw new Error("Expected Solana devnet")
+  }
+  const fork = genesis === MAINNET_GENESIS
   if (fork && !(await isSurfnet(rpcUrl))) {
     console.warn("KEEPER key ignored: SOLANA_RPC_URL points at mainnet. Running paper markets.")
     return undefined
@@ -341,7 +353,11 @@ export async function tryCreateChain(): Promise<Chain | undefined> {
     return value.map((acct) => (acct ? new Uint8Array(base64.encode(acct.data[0])) : null))
   }
 
-  return {
+  const localSurfpool = ["127.0.0.1", "localhost", "[::1]"].includes(host) && await isSurfnet(rpcUrl)
+  const chain: Chain = {
+    prepareCover: localSurfpool
+      ? (trading, market) => prepareSurfpoolCover(chain, keeper, trading, market)
+      : undefined,
     rpcUrl,
     cluster,
     keeperAddress: keeper.address,
@@ -352,6 +368,7 @@ export async function tryCreateChain(): Promise<Chain | undefined> {
       const data = await accountData(tokenAccounts)
       return data.map((d) => (d && d.length >= 72 ? u64.decode(d, 64) : 0n))
     },
+    positionCost: walletCostReader(rpc),
     async solBalance(owner) {
       return (await rpc.getBalance(owner, { commitment: "confirmed" }).send()).value
     },
@@ -367,9 +384,14 @@ export async function tryCreateChain(): Promise<Chain | undefined> {
         await setTokenBalance(rpcUrl, wallet, usdcMint, held + usdcAmount)
         return "surfnet-cheatcode"
       }
+      // Keep the public test faucet from spending the fee reserve for price updates.
+      if (cluster === "devnet" && await chain.solBalance(keeper.address) < 150_000_000n) {
+        throw new Error("The devnet faucet needs a refill.")
+      }
+      const topUp = cluster === "devnet" ? 10_000_000n : FEE_TOP_UP_LAMPORTS
       return send([
-        ...(lamports < FEE_TOP_UP_BELOW_LAMPORTS
-          ? [transferSolIx(keeper, wallet, FEE_TOP_UP_LAMPORTS)]
+        ...(lamports < (cluster === "devnet" ? 2_500_000n : FEE_TOP_UP_BELOW_LAMPORTS)
+          ? [transferSolIx(keeper, wallet, topUp)]
           : []),
         createAtaIx(keeper, ata, wallet, usdcMint),
         mintToIx(usdcMint, ata, keeper, usdcAmount)
@@ -430,6 +452,7 @@ export async function tryCreateChain(): Promise<Chain | undefined> {
       throw new Error("The transaction was sent but did not confirm in time")
     }
   }
+  return chain
 }
 
 /** Where a tradable market's accounts live. */

@@ -9,7 +9,7 @@ use {
     hugetail::{
         constants::{MARKET_SEED, PRICE_SCALE},
         instructions::InitializeMarketArgs,
-        math::{long_effective_cr_bps, short_cr_bps, short_junior_leverage_bps},
+        math::{long_effective_cr_bps, mezz_deposit_capacity_usd, short_cr_bps, short_junior_leverage_bps},
         state::Market,
     },
 };
@@ -64,7 +64,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     // 1. Initialize market @ $200 RWA, $1.15 USDY, 27% realized EWMA vol (~289_000_000):
     //    Long: 100 RWA ($20k), $13,333.33 htUSD (150% CR)
-    //    Short: 30 RWA borrowed ($6k debt), $4.5k cushion ($1.5k Mezz + $3k Jr -> 175% Pool CR, 2.0x Short!)
+    //    Short: 30 RWA borrowed ($6k debt), $4.5k cushion ($1.5k Leveraged Earn + $3k Jr -> 175% Pool CR, 2.0x Short!)
     let usdy_px = 1_150_000u64;
     let init_ix = Instruction::new_with_bytes(
         program_id,
@@ -132,6 +132,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     assert!(send_ix!(svm, rogue, &[&rogue], bad_price_ix).is_err());
 
     // 3. Price drops -15% ($200 -> $170): Long CR < 135% -> keeper rebalances Long Pool.
+    set_clock_ts(&mut svm, 1_700_000_100);
     let drop_ix = Instruction::new_with_bytes(
         program_id,
         &hugetail::instruction::PublishPrice {
@@ -169,6 +170,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     // 4. Severe +38% rally ($200 -> $276) WITH >300 bps oracle-vs-DEX divergence & DEX stress:
     //    Stage-2 CB MUST NOT deadlock — executes emergency Internal Settlement at max(oracle, dex)!
+    set_clock_ts(&mut svm, 1_700_000_200);
     let rally_ix = Instruction::new_with_bytes(
         program_id,
         &hugetail::instruction::PublishPrice {
@@ -226,7 +228,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
 
     let m_carry = decode_market(&svm.get_account(&market_pda).unwrap().data);
     assert!(m_carry.senior_index_e6 > PRICE_SCALE, "htUSD Senior index must appreciate!");
-    assert!(m_carry.mezz_index_e6 > PRICE_SCALE, "mUSDC Mezzanine index must appreciate!");
+    assert!(m_carry.mezz_index_e6 > PRICE_SCALE, "mUSDC Leveraged Earn index must appreciate!");
     assert!(m_carry.accrued_carry_usdc > m_after_short.accrued_carry_usdc);
 
     // 6. Dynamic liquidity-derived caps (`update_caps`): tighten per-deposit cap to $2k -> $3k deposit rejects, $1k succeeds!
@@ -260,8 +262,36 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
         .to_account_metas(None),
     );
     assert!(
-        send_ix!(svm, payer, &[&payer], stale_mezz_ix).is_err(),
+        send_ix!(svm, payer, &[&payer], stale_mezz_ix.clone()).is_err(),
         "user action must reject a price older than max_staleness_slots"
+    );
+
+    // Re-publishing the old cached observation timestamp MUST fail and MUST NOT refresh freshness!
+    let cached_repub_ix = Instruction::new_with_bytes(
+        program_id,
+        &hugetail::instruction::PublishPrice {
+            price_e6: 276 * PRICE_SCALE,
+            usdy_price_e6: 1_155_000,
+            dex_price_e6: 285 * PRICE_SCALE,
+            dex_impact_bps: 250,
+            dex_quote_live: true,
+            usdy_swap_slip_bps: 10,
+            timestamp: 1_700_000_200, // cached old timestamp!
+        }
+        .data(),
+        hugetail::accounts::PublishPrice {
+            keeper: keeper.pubkey(),
+            market: market_pda,
+        }
+        .to_account_metas(None),
+    );
+    assert!(
+        send_ix!(svm, keeper, &[&keeper], cached_repub_ix).is_err(),
+        "re-publishing a cached observation timestamp must fail"
+    );
+    assert!(
+        send_ix!(svm, payer, &[&payer], stale_mezz_ix).is_err(),
+        "failed cached republish must NOT refresh staleness"
     );
 
     let fresh_ix = Instruction::new_with_bytes(
@@ -284,7 +314,7 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     );
     send_ix!(svm, keeper, &[&keeper], fresh_ix).expect("publish_price refresh");
 
-    // 7. Mezzanine door: verify >$2,000 dynamic single deposit cap rejects, then deposit $1,000 -> withdraw $400!
+    // 7. Leveraged Earn door: verify >$2,000 dynamic single deposit cap rejects, then enforce the tighter demand limit.
     let bad_whale_mezz = Instruction::new_with_bytes(
         program_id,
         &hugetail::instruction::DepositMezz {
@@ -299,24 +329,29 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
     );
     assert!(send_ix!(svm, payer, &[&payer], bad_whale_mezz).is_err());
 
-    let dep_mezz_ix = Instruction::new_with_bytes(
+    let refreshed = decode_market(&svm.get_account(&market_pda).unwrap().data);
+    let room = mezz_deposit_capacity_usd(&refreshed).unwrap();
+    assert!(room > PRICE_SCALE && room < 2_000 * PRICE_SCALE, "room={room}");
+    let deposit = |usdc_amount| Instruction::new_with_bytes(
         program_id,
-        &hugetail::instruction::DepositMezz {
-            usdc_amount: 1_000 * PRICE_SCALE,
-        }
-        .data(),
+        &hugetail::instruction::DepositMezz { usdc_amount }.data(),
         hugetail::accounts::MarketUserAction {
             user: payer.pubkey(),
             market: market_pda,
         }
         .to_account_metas(None),
     );
-    send_ix!(svm, payer, &[&payer], dep_mezz_ix).expect("deposit_mezz");
+    let rejected = send_ix!(svm, payer, &[&payer], deposit(room + 1)).unwrap_err();
+    assert!(format!("{:?}", rejected.err).contains("Custom(6022)"));
+    send_ix!(svm, payer, &[&payer], deposit(room)).expect("deposit up to the demand cap");
+    let filled = decode_market(&svm.get_account(&market_pda).unwrap().data);
+    assert!(mezz_deposit_capacity_usd(&filled).unwrap() < room / 100);
+    assert!(send_ix!(svm, payer, &[&payer], deposit(room / 2)).is_err());
 
     let wd_mezz_ix = Instruction::new_with_bytes(
         program_id,
         &hugetail::instruction::WithdrawMezz {
-            mezz_shares: 400 * PRICE_SCALE,
+            mezz_shares: (filled.short_mezz_supply - refreshed.short_mezz_supply) / 2,
         }
         .data(),
         hugetail::accounts::MarketUserAction {
@@ -326,6 +361,8 @@ fn test_dual_pool_lifecycle_and_rebalancing() {
         .to_account_metas(None),
     );
     send_ix!(svm, payer, &[&payer], wd_mezz_ix).expect("withdraw_mezz");
+    let withdrawn = decode_market(&svm.get_account(&market_pda).unwrap().data);
+    assert!(mezz_deposit_capacity_usd(&withdrawn).unwrap() > room / 3);
 
     // 7. Open additional short & redeem senior at appreciated `senior_index_e6`.
     let open_short_ix = Instruction::new_with_bytes(

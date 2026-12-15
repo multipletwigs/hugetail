@@ -4,7 +4,7 @@ use crate::{
     constants::{BPS_SCALE, MAX_REDEEM_SLIP_FEE_BPS, PRICE_SCALE},
     error::ErrorCode,
     math::{
-        long_effective_cr_bps, long_junior_nav_e6, long_tvl_usd, mezz_nav_e6,
+        long_effective_cr_bps, long_junior_nav_e6, long_tvl_usd, mezz_deposit_capacity_usd, mezz_nav_e6,
         remaining_short_borrow_capacity, rwa_to_usd, senior_nav_e6, short_cr_bps,
         short_junior_equity_usd, short_junior_nav_e6, short_vault_usd, target_short_leverage_bps,
         usd_to_rwa, usdy_shares_for_usdc_in, usdy_shares_for_usdc_out,
@@ -45,11 +45,19 @@ desk_action!(close_short, apply_close_short);
 desk_action!(deposit_mezz, apply_deposit_mezz);
 desk_action!(withdraw_mezz, apply_withdraw_mezz);
 
-/// Every trade and rebalance prices against `oracle_price_e6`, so it is rejected once the
-/// keeper's last publish is more than `max_staleness_slots` Solana slots old (~150 slots ≈ 60s).
+/// Every trade and rebalance prices against `oracle_price_e6`, so it is rejected once either:
+/// - the publish slot is more than `max_staleness_slots` Solana slots old (~150 slots ≈ 60s), OR
+/// - the underlying source observation timestamp (`oracle_updated_ts`) is older than the
+///   corresponding freshness window (~60s) relative to chain time.
 pub(crate) fn require_fresh_oracle(market: &Market) -> Result<()> {
-    let age_slots = Clock::get()?.slot.saturating_sub(market.oracle_updated_slot);
+    let clock = Clock::get()?;
+    let age_slots = clock.slot.saturating_sub(market.oracle_updated_slot);
     require!(age_slots <= market.max_staleness_slots, ErrorCode::StaleOracle);
+    if clock.unix_timestamp > 0 && market.oracle_updated_ts > 0 {
+        let max_staleness_secs = (((market.max_staleness_slots as i64) * 2) / 5).max(1);
+        let obs_age_secs = clock.unix_timestamp.saturating_sub(market.oracle_updated_ts);
+        require!(obs_age_secs <= max_staleness_secs, ErrorCode::StaleOracle);
+    }
     Ok(())
 }
 
@@ -391,7 +399,7 @@ pub fn apply_close_short(market: &mut Market, shares: u64) -> Result<u64> {
     Ok(payout_usd)
 }
 
-/// Deposit USDC into the Short Mezzanine buffer (`mUSDC`) at live `mezz_nav_e6`.
+/// Deposit USDC into Leveraged Earn (`mUSDC`) at live `mezz_nav_e6`.
 pub fn apply_deposit_mezz(market: &mut Market, usdc_amount: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;
@@ -401,6 +409,10 @@ pub fn apply_deposit_mezz(market: &mut Market, usdc_amount: u64) -> Result<u64> 
         ErrorCode::DepositCapExceeded
     );
 
+    require!(
+        usdc_amount <= mezz_deposit_capacity_usd(market)?,
+        ErrorCode::EarnCapacityExceeded
+    );
     let nav = mezz_nav_e6(market)?;
     require!(nav > 0, ErrorCode::InsufficientCollateral);
     let shares_out = u64::try_from(
@@ -414,6 +426,7 @@ pub fn apply_deposit_mezz(market: &mut Market, usdc_amount: u64) -> Result<u64> 
 
     let new_usdy_shares =
         usdy_shares_for_usdc_in(usdc_amount, market.usdy_price_e6, market.usdy_swap_slip_bps)?;
+    require!(new_usdy_shares > 0, ErrorCode::InvalidAmount);
     market.short_usdy_shares = market
         .short_usdy_shares
         .checked_add(new_usdy_shares)
@@ -422,13 +435,14 @@ pub fn apply_deposit_mezz(market: &mut Market, usdc_amount: u64) -> Result<u64> 
         .short_mezz_supply
         .checked_add(shares_out)
         .ok_or(ErrorCode::MathOverflow)?;
+    // Swap costs cannot be allowed to impair the tranche at entry.
+    require!(mezz_nav_e6(market)? >= market.mezz_index_e6, ErrorCode::InsufficientCollateral);
 
     Ok(shares_out)
 }
 
-/// Withdraw USDC from the Short Mezzanine buffer (`mUSDC`) at live `mezz_nav_e6`.
-/// Guard: if short debt is active, post-withdrawal Short Pool CR must stay >= `short_lower_cr_bps` (150%)
-/// so Mezzanine LPs cannot yank the safety cushion during stress!
+/// Withdraw USDC from Leveraged Earn (`mUSDC`) at live `mezz_nav_e6`.
+/// With active debt, withdrawals must leave the short pool at or above `short_lower_cr_bps` (150%).
 pub fn apply_withdraw_mezz(market: &mut Market, mezz_shares: u64) -> Result<u64> {
     require!(market.paused == 0, ErrorCode::MarketPaused);
     require_fresh_oracle(market)?;

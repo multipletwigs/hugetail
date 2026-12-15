@@ -42,6 +42,7 @@ import {
   signTransactionMessageWithSigners,
 } from "@solana/kit";
 import { Surfnet } from "@solana/surfpool";
+import { marketConfigPaths } from "../../api/src/marketConfig.ts";
 import { fetchSpotPrices } from "../../api/src/coingecko.ts";
 import {
   MINT_SPACE,
@@ -86,10 +87,17 @@ const fmt = (e6) => (Number(e6) / 1e6).toLocaleString("en-US", { maximumFraction
 const useSurfpool = process.argv.includes("--surfpool");
 const serve = process.argv.includes("--serve");
 const useFork = process.argv.includes("--fork");
+const devnet = process.argv.includes("--devnet");
+if (devnet && (useFork || useSurfpool)) throw new Error("Choose only one network");
 if (useFork && useSurfpool) throw new Error("Pass --surfpool or --fork, not both");
 const configPaths = process.argv.flatMap((arg, i, argv) =>
   arg === "--market" && argv[i + 1] ? [resolve(argv[i + 1])] : [],
 );
+if (process.argv.includes("--defaults")) {
+  if (!useFork && !useSurfpool && !devnet) throw new Error("Specify the network for --defaults");
+  if (configPaths.length) throw new Error("Choose --defaults or explicit --market paths");
+  configPaths.push(...marketConfigPaths(resolve(import.meta.dirname, "../../..")));
+}
 if (configPaths.length === 0) {
   throw new Error("Missing --market <path to market config JSON>");
 }
@@ -153,6 +161,9 @@ try {
       ? surfnet.payerSecretKey
       : Uint8Array.from(JSON.parse(await readFile(keypairPath, "utf8"))),
   );
+  const keeper = devnet
+    ? await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(await readFile(resolve(keysDir, "devnet-keeper.json"), "utf8"))))
+    : payer;
 
   async function send(instructions, feePayer = payer) {
     const { value: blockhash } = await rpc.getLatestBlockhash().send();
@@ -169,15 +180,20 @@ try {
     return getSignatureFromTransaction(tx);
   }
   const exists = async (addr) =>
-    (await rpc.getAccountInfo(addr, { encoding: "base64" }).send()).value !== null;
+    (await rpc.getAccountInfo(addr, { encoding: "base64", commitment: "confirmed" }).send()).value !== null;
   const tokenBalance = async (account) =>
     (await exists(account))
-      ? BigInt((await rpc.getTokenAccountBalance(account).send()).value.amount)
+      ? BigInt((await rpc.getTokenAccountBalance(account, { commitment: "confirmed" }).send()).value.amount)
       : 0n;
 
   // These markets use test USDC and a keeper-set price: never launch them on mainnet. A Surfpool
   // fork reports mainnet's genesis hash too, but answers Surfpool's own RPC methods.
-  const onMainnetGenesis = (await rpc.getGenesisHash().send()) === MAINNET_GENESIS;
+  const genesis = await rpc.getGenesisHash().send();
+  if (devnet && (cluster !== "devnet" || genesis !== "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" ||
+      PROGRAM_ID !== "EU3PMsPthMybn8zjZQh9CwsyK9GapPLcj6J1JfvSwebz")) {
+    throw new Error("Expected the Hugetail demo program on Solana devnet");
+  }
+  const onMainnetGenesis = genesis === MAINNET_GENESIS;
   if (useFork) {
     if (!(await isSurfnet(rpcUrl))) {
       throw new Error(`${rpcUrl} is not a Surfpool instance. Start the fork first: pnpm fork`);
@@ -211,7 +227,7 @@ try {
       `Program ${PROGRAM_ID} is not deployed on ${rpcUrl}. Deploy it first (anchor deploy).`,
     );
   }
-  console.log(`Cluster: ${cluster}   Authority / keeper: ${payer.address}`);
+  console.log(`Cluster: ${cluster}   Authority: ${payer.address}   Keeper: ${keeper.address}`);
 
   // 0. The config naming the admin who may create markets. Only the program's upgrade authority
   // can create it, so on Surfpool make sure that is this wallet before trying.
@@ -230,7 +246,7 @@ try {
 
   // 1. The settlement mint: mainnet USDC on a fork, otherwise a fake-USDC mint shared by every
   // market on this cluster.
-  const usdcFile = resolve(keysDir, `usdc-${cluster}.json`);
+  const usdcFile = resolve(keysDir, devnet ? `usdc-${PROGRAM_ID}.json` : `usdc-${cluster}.json`);
   let usdcMint;
   if (useFork) {
     usdcMint = address(MAINNET_USDC_MINT);
@@ -245,12 +261,12 @@ try {
     const lamports = await rpc.getMinimumBalanceForRentExemption(MINT_SPACE).send();
     await send([
       createAccountIx(payer, mint, lamports, MINT_SPACE, TOKEN_PROGRAM),
-      initializeMintIx(mint.address, SHARE_DECIMALS, payer.address),
+      initializeMintIx(mint.address, SHARE_DECIMALS, keeper.address),
     ]);
     usdcMint = mint.address;
     await writeFile(
       usdcFile,
-      JSON.stringify({ cluster, mint: usdcMint, mintAuthority: payer.address }, null, 2),
+      JSON.stringify({ cluster, mint: usdcMint, mintAuthority: keeper.address }, null, 2),
     );
     console.log(`Created fake USDC mint ${usdcMint}`);
   } else {
@@ -259,9 +275,27 @@ try {
 
   // 2. Each market: initialise at live prices, enable trading, fill the vault.
   const { rwaUsd, usdyUsd } = await fetchSpotPrices(configs.map((c) => c.coingeckoId));
+  // Mainnet xStock addresses remain the DEX price sources. Devnet uses separate SPL test mints.
+  const manifestFile = resolve(import.meta.dirname, "../devnet.json");
+  const manifest = devnet && existsSync(manifestFile)
+    ? JSON.parse(await readFile(manifestFile, "utf8"))
+    : { program: PROGRAM_ID, keeper: keeper.address, usdcMint, markets: {} };
+  if (manifest.program !== PROGRAM_ID || manifest.keeper !== keeper.address || manifest.usdcMint !== usdcMint) {
+    throw new Error("Devnet manifest does not match this launch");
+  }
   const launched = [];
   for (const cfg of configs) {
-    const rwaMint = address(cfg.dex.mint);
+    if (devnet && !manifest.markets[cfg.symbol]) {
+      const mint = await generateKeyPairSigner();
+      const rent = await rpc.getMinimumBalanceForRentExemption(MINT_SPACE).send();
+      await send([
+        createAccountIx(payer, mint, rent, MINT_SPACE, TOKEN_PROGRAM),
+        initializeMintIx(mint.address, cfg.dex.decimals, payer.address),
+      ]);
+      manifest.markets[cfg.symbol] = { mint: mint.address, market: await marketPda(mint.address) };
+      await writeFile(manifestFile, JSON.stringify(manifest, null, 2) + "\n");
+    }
+    const rwaMint = address(devnet ? manifest.markets[cfg.symbol].mint : cfg.dex.mint);
     const market = await marketPda(rwaMint);
     const addrs = await marketAddresses(market);
 
@@ -273,7 +307,7 @@ try {
       const initialShortBorrowRwa = toE6(cfg.seed.shortBorrowRwa);
       await send([
         initializeMarketIx(payer, config, rwaMint, market, {
-          keeper: payer.address,
+          keeper: keeper.address,
           usdcMint,
           seniorMint: SYSTEM_PROGRAM,
           longMint: SYSTEM_PROGRAM,
@@ -312,7 +346,7 @@ try {
         await setTokenBalance(rpcUrl, payer.address, usdcMint, (await tokenBalance(payerUsdc)) + deficit);
         await send([transferTokenIx(payerUsdc, addrs.usdcVault, payer, deficit)]);
       } else {
-        await send([mintToIx(usdcMint, addrs.usdcVault, payer, target - held)]);
+        await send([mintToIx(usdcMint, addrs.usdcVault, keeper, target - held)]);
       }
       console.log(`${cfg.symbol}: vault filled to ${fmt(target)} ${useFork ? "USDC" : "fUSDC"}`);
     }
@@ -342,9 +376,8 @@ try {
         console.log(`${cfg.symbol}: existing market, round trip skipped`);
         continue;
       }
-      for (const tranche of TRANCHES) {
+      async function roundTrip(tranche, spend) {
         const userShares = await ataOf(user.address, addrs.mints[tranche]);
-        const spend = 1_000n * PRICE_SCALE;
         const before = await tokenBalance(userUsdc);
         await send(
           [
@@ -366,6 +399,11 @@ try {
         assert.ok(shares > 0n, `${cfg.symbol} ${tranche}: buy minted no shares`);
         assert.equal(before - (await tokenBalance(userUsdc)), spend, "buy must take the USDC");
 
+        // Seeded pools start at the collateral target. Open short demand first
+        // and redeem Earn before closing the short. At 1.5x this opens ~$125.
+        if (tranche === "short") await roundTrip("mezz", 100n * PRICE_SCALE);
+        const beforeSale = await tokenBalance(userUsdc);
+
         await send(
           [
             tradeIx({
@@ -381,7 +419,7 @@ try {
           ],
           user,
         );
-        const back = (await tokenBalance(userUsdc)) - (before - spend);
+        const back = (await tokenBalance(userUsdc)) - beforeSale;
         assert.equal(await tokenBalance(userShares), 0n, "sell must burn the shares");
         // A round trip at an unchanged price returns the stake less fees and rounding.
         assert.ok(
@@ -391,6 +429,10 @@ try {
         console.log(
           `${cfg.symbol} ${tranche.padEnd(6)} buy $${fmt(spend)} -> ${fmt(shares)} shares -> sell -> $${fmt(back)}`,
         );
+      }
+
+      for (const tranche of TRANCHES) {
+        if (tranche !== "mezz") await roundTrip(tranche, 1_000n * PRICE_SCALE);
       }
 
       // A slippage floor above the fill must reject the trade.
@@ -440,7 +482,7 @@ try {
     console.log(`  SOLANA_RPC_URL=${rpcUrl} KEEPER_KEYPAIR_PATH=${keypairPath}`);
   } else if (!surfnet) {
     console.log("\nStart the API on this cluster with the same SOLANA_RPC_URL and:");
-    console.log(`  KEEPER_KEYPAIR_PATH=${keypairPath}`);
+    console.log(`  KEEPER_KEYPAIR_PATH=${devnet ? resolve(keysDir, "devnet-keeper.json") : keypairPath}`);
   }
 } finally {
   if (!keepRunning) surfnet?.stop();

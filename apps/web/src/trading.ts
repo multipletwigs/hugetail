@@ -1,4 +1,4 @@
-import type { Market, Side, Tranche } from "./api";
+import type { Market, Side, Tranche, WalletPosition } from "./api";
 
 export const TRANCHES: Tranche[] = ["long", "short", "senior", "mezz"];
 
@@ -42,7 +42,7 @@ export function trancheInfo(m: Market, tranche: Tranche): TrancheInfo {
         buy: "Buy",
         sell: "Sell",
         terms: `${t.short.leverage.toFixed(2)}× short · tgt ${t.short.targetLeverage.toFixed(2)}×`,
-        blurb: `Leveraged short ${m.symbol}. Leverage follows volatility within 1.5–2.5×; collateral earns T-bill yield.`,
+        blurb: `Leveraged short ${m.symbol}. Volatility sets a 1.5–2.5× target. Actual leverage can drift between rebalances. All holders share the pool’s exposure.`,
         leverage: t.short.leverage,
       };
     case "senior":
@@ -53,18 +53,18 @@ export function trancheInfo(m: Market, tranche: Tranche): TrancheInfo {
         buy: "Mint",
         sell: "Redeem",
         terms: `${t.senior.feeAprPct}% fee + ${t.senior.carrySharePct}% carry`,
-        blurb: `Dollar token backed by the long pool. Earns a ${t.senior.feeAprPct}% APR leverage fee plus ${t.senior.carrySharePct}% of the short pool's T-bill yield.`,
+        blurb: `Senior holders share a ${t.senior.feeAprPct}% fee on financed capital plus ${t.senior.carrySharePct}% of the short pool’s T-bill yield. Idle cash earns no financing fee.`,
         leverage: null,
       };
     case "mezz":
       return {
-        kind: "Mezz",
+        kind: "Leveraged Earn",
         token: t.mezz.token,
         nav: t.mezz.navUsd,
         buy: "Mint",
         sell: "Redeem",
-        terms: `${t.mezz.carrySharePct}% carry`,
-        blurb: `Buffer for the short pool. Earns ${t.mezz.carrySharePct}% of its T-bill yield and takes losses only after short holders.`,
+        terms: `${t.mezz.carrySharePct}% yield share`,
+        blurb: `Leveraged Earn holders split ${t.mezz.carrySharePct}% of the short pool's T-bill yield. Once short holders lose their full stake, further losses reduce your principal.`,
         leverage: null,
       };
   }
@@ -75,7 +75,7 @@ export interface TradingAccount {
   kind: "paper" | "wallet";
   cashUsd: number;
   cashLabel: string;
-  held: (marketId: string, tranche: Tranche) => number;
+  position: (marketId: string, tranche: Tranche) => WalletPosition | undefined;
   /** Resolves with a transaction signature for an on-chain swap. */
   trade: (
     marketId: string,
@@ -95,3 +95,53 @@ export interface TradingAccount {
  */
 export const sellable = (shares: number, fraction = 1) =>
   Math.floor(Math.round(shares * fraction * 1e8) / 100) / 1e6;
+
+/** Display only whole cents that fit in the pool’s microdollar limit. */
+function wholeCents(amount: number) {
+  return Math.floor(Math.round((amount ?? 0) * 1e6) / 10_000) / 100;
+}
+
+export function earnRoom(m: Market) {
+  return wholeCents(m.shortPool.earnCapacityUsd);
+}
+
+export function shortRoom(m: Market) {
+  return wholeCents(m.shortPool.shortCapacityUsd);
+}
+
+export function positionStats(position: WalletPosition | undefined) {
+  if (
+    !position ||
+    position.costUsd == null ||
+    position.costUsd <= 0 ||
+    position.shares <= 0
+  )
+    return null;
+  const pnl = position.valueUsd - position.costUsd;
+  return {
+    entry: position.costUsd / position.shares,
+    pnl,
+    pct: (100 * pnl) / position.costUsd,
+  };
+}
+
+/** Share of total stock debt, including new debt at target leverage for a buy.
+ * Selling retires a proportional amount of pool debt. */
+export function shortExposure(
+  m: Market,
+  held: number,
+  side: Side,
+  amount: number
+) {
+  const { shortSupply, rwaDebtUsd } = m.shortPool;
+  const { navUsd, targetLeverage } = m.tranches.short;
+  const current = shortSupply > 0 ? (held / shortSupply) * rwaDebtUsd : 0;
+  if (amount <= 0 || navUsd <= 0) return current;
+  if (side === "sell")
+    return held > 0 ? current * Math.max(0, 1 - amount / held) : 0;
+  const minted = amount / navUsd;
+  return (
+    ((held + minted) / (shortSupply + minted)) *
+    (rwaDebtUsd + amount * targetLeverage)
+  );
+}

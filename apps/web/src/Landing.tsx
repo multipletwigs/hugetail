@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { subscribeState, type AppState } from "./api";
 import { num } from "./format";
 import { ProtocolAnimation } from "./ProtocolAnimation";
+import { ShortWalkthrough } from "./ShortWalkthrough";
 import { BandGauge, Logo } from "./ui";
 
 const APP_URL = "/app";
@@ -104,10 +105,10 @@ const TRANCHES = [
   {
     pool: "Short pool",
     token: "mUSDC",
-    name: "Mezzanine",
+    name: "Leveraged Earn",
     tone: "text-dim",
     terms: "35% of T-bill yield",
-    body: "A buffer for the short pool. It earns a share of the pool's T-bill yield and takes losses only after short holders.",
+    body: "Your deposit earns a share of the yield on the whole short pool, including the stock sale proceeds. If the stock rallies, short holders take losses first. Leveraged Earn can then lose some or all of its principal.",
   },
 ];
 
@@ -118,7 +119,7 @@ const CONTROLS = [
   },
   {
     title: "Emergency deleveraging",
-    body: "If the short pool's collateral falls below 130%, the keeper repays debt to bring it back toward 160%. If short holders' equity is nearly gone, the whole position is closed.",
+    body: "If the short pool's collateral falls below 130%, the keeper repays debt to bring it back toward 160%. If short equity is nearly gone, the keeper attempts a full close. A price gap or failed swap can still leave unpaid debt.",
   },
   {
     title: "Size limits",
@@ -135,6 +136,10 @@ export default function Landing() {
   useEffect(() => {
     document.title =
       "Hugetail · Leveraged tokenized stocks without margin calls";
+    // The landing page loads lazily, after the browser's initial fragment lookup.
+    if (window.location.hash) {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    }
     return subscribeState(setState, () => {});
   }, []);
 
@@ -156,24 +161,30 @@ export default function Landing() {
           </a>
           <nav
             aria-label="Primary"
-            className="flex items-center gap-7 text-[14px]"
+            className="flex items-center gap-3 text-[14px] lg:gap-7"
           >
-            <a href="#how" className="hidden text-dim hover:text-fg sm:inline">
+            <a href="#how" className="hidden text-dim hover:text-fg md:inline">
               How it works
             </a>
             <a
               href="#tranches"
-              className="hidden text-dim hover:text-fg sm:inline"
+              className="hidden text-dim hover:text-fg md:inline"
             >
               Tokens
             </a>
             <a
+              href="#shorting"
+              className="text-dim hover:text-fg max-[355px]:hidden"
+            >
+              Shorting
+            </a>
+            <a
               href="#rebalancing"
-              className="hidden text-dim hover:text-fg sm:inline"
+              className="hidden text-dim hover:text-fg md:inline"
             >
               Rebalancing
             </a>
-            <a href="#risk" className="hidden text-dim hover:text-fg sm:inline">
+            <a href="#risk" className="hidden text-dim hover:text-fg md:inline">
               Risk
             </a>
             <a
@@ -237,8 +248,22 @@ export default function Landing() {
         </Section>
 
         <Section
+          id="shorting"
+          title="What happens to a $50 short?"
+          lead="Your $50 buys the entire short position in this example. The pool owes one $100 share, so you start at 2× exposure. Change the price to see when the keeper, an automated trader, steps in."
+        >
+          <ShortWalkthrough />
+          <a
+            className="mt-6 inline-block text-sm font-medium underline underline-offset-4"
+            href="/hugetail-and-hylo.html"
+          >
+            Compare Hugetail and Hylo on Solana →
+          </a>
+        </Section>
+
+        <Section
           id="rebalancing"
-          title="The pool rebalances, not you."
+          title="How the keeper manages leverage."
           lead="Leverage normally comes with a liquidation engine. Hugetail replaces it with pooled positions: a keeper watches each pool and trades it back toward target, so holders are never margin-called one by one."
         >
           <figure className="border p-6 sm:p-8">
@@ -294,7 +319,7 @@ export default function Landing() {
               </h2>
               <p className="mt-2 max-w-xl text-[16px] leading-relaxed text-dim">
                 Hugetail is an unaudited prototype. It runs on test clusters,
-                such as a local fork of Solana mainnet, or in paper mode.
+                such as Solana devnet or a local Surfpool fork, or in paper mode.
                 Deposits are held in USDC, and the stock and T-bill positions
                 are simulated at oracle prices.
               </p>

@@ -1,0 +1,39 @@
+{
+  "symbol": "GOOGLx",
+  "name": "Alphabet xStock",
+  "coingeckoId": "alphabet-xstock",
+  "dex": {
+    "mint": "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN",
+    "decimals": 8
+  },
+  "depth": {
+    "impact1kBps": 13,
+    "impact50kBps": 78,
+    "reserveUsd": 1156056,
+    "measuredAt": "2026-12-15"
+  },
+  "tokens": {
+    "rwa": {
+      "symbol": "fGOOGL",
+      "name": "Fake Alphabet xStock"
+    },
+    "long": {
+      "symbol": "xGOOGL-L",
+      "name": "Hugetail Long GOOGL"
+    },
+    "short": {
+      "symbol": "xGOOGL-S",
+      "name": "Hugetail Short GOOGL"
+    }
+  },
+  "seed": {
+    "longRwa": 100,
+    "shortBorrowRwa": 30,
+    "deskRwaReserve": 500,
+    "deskUsdcReserve": 500000,
+    "ewmaVarE12": 395800891,
+    "dexImpactBps": 78,
+    "fakeRwaSupply": 1000,
+    "fakeUsdcSupply": 500000
+  }
+}

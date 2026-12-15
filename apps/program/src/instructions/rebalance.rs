@@ -150,7 +150,7 @@ pub fn rebalance_short(ctx: &mut Context<RebalanceMarket>, prefer_internal: bool
 
 /// Real yield accrual using on-chain Solana `Clock` (NEVER trusts caller-supplied timestamps!)
 /// and capping elapsed time at `MAX_ACCRUAL_ELAPSED_SECS` (7 days) per call:
-/// - Proportional T-bill waterfall (`50%` Senior `htUSD` / `35%` Mezzanine `mUSDC` / `15%` Short Junior)
+/// - Proportional T-bill waterfall (`50%` Senior `htUSD` / `35%` Leveraged Earn `mUSDC` / `15%` Short Junior)
 ///   computed from actual realized `usdy_price_e6` appreciation (zero rate-regime cliff!).
 /// - Long Junior pays `6%` APR leverage fee to Senior `htUSD` (bounded per call).
 pub fn accrue_carry(ctx: &mut Context<RebalanceMarket>) -> Result<()> {
@@ -194,6 +194,6 @@ pub fn accrue_carry(ctx: &mut Context<RebalanceMarket>) -> Result<()> {
         market.last_carry_ts = now_ts;
     }
 
-    msg!("Accrued clock-bounded proportional Senior htUSD & Mezzanine mUSDC yield indices");
+    msg!("Updated yield indices for Senior (htUSD) and Leveraged Earn (mUSDC)");
     Ok(())
 }

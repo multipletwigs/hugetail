@@ -1,0 +1,755 @@
+{
+  "mode": "mainnet fork with Jupiter reserve sales",
+  "programSha256": "cf25ed5c649e42f710ee3d1771e77a1688bbf237d6a773c2cbd3a95701ca48bb",
+  "runAt": "2026-12-13T06:08:22.823Z",
+  "referenceStock": 341.924412,
+  "referenceUsdy": 1.152933,
+  "results": [
+    {
+      "scenario": "up60",
+      "order": "seniorFirst",
+      "custody": "current",
+      "reserveUsd": 0,
+      "openingStockUsd": 213.702758,
+      "openingUsdyUsd": 1.152933,
+      "opening": {
+        "vaultUsd": 13500,
+        "paidUsd": 0,
+        "deskStock": 10,
+        "deskUsdy": 1946.235348,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 4380.906538,
+        "allClaimsUsd": 17877.479155,
+        "assetsLessClaimsUsd": 3.427383,
+        "byTranche": {
+          "long": {
+            "navUsd": 1,
+            "issuedClaimUsd": 2999.99992,
+            "seedClaimUsd": 3419.244128
+          },
+          "short": {
+            "navUsd": 0.997911,
+            "issuedClaimUsd": 997.911997,
+            "seedClaimUsd": 639.768998
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 8999.999974,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 1,
+            "issuedClaimUsd": 500,
+            "seedClaimUsd": 320.554137
+          }
+        }
+      },
+      "ticks": [
+        {
+          "factor": 1.6,
+          "impactBps": 100,
+          "long": "none",
+          "short": "buy_rwa_to_cover"
+        }
+      ],
+      "stressed": {
+        "vaultUsd": 13500,
+        "paidUsd": 0,
+        "deskStock": 10,
+        "deskUsdy": 1946.235348,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 5663.123078,
+        "allClaimsUsd": 25198.176765,
+        "assetsLessClaimsUsd": -6035.053687,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.44122,
+            "issuedClaimUsd": 7323.659804,
+            "seedClaimUsd": 8347.12715
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 8999.999974,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.642724,
+            "issuedClaimUsd": 321.362,
+            "seedClaimUsd": 206.027837
+          }
+        }
+      },
+      "trades": [
+        {
+          "phase": "vault only",
+          "tranche": "senior",
+          "shares": 8099.999976,
+          "status": "paid",
+          "paidUsd": 8018.99971,
+          "sig": "3iLEiUdkdng9bgFiXLThm5yhLRkV9s1pkofZ7UdrqdRZNLDH1qkDymkbND8siVnaen9xZ8fT52CXi8eRsrEG9rVz"
+        },
+        {
+          "phase": "vault only",
+          "tranche": "short",
+          "shares": 1000.001,
+          "status": "below wallet minimum",
+          "paidUsd": 0
+        },
+        {
+          "phase": "vault only",
+          "tranche": "mezz",
+          "shares": 500,
+          "status": "paid",
+          "paidUsd": 321.362,
+          "sig": "2kfXTg1RCP1qFGxXjRzs5wmdTpEjMx3PSjBhomsottEftUk42pTsDoWH1UKGs9f4cMmvPq2bXKqEysQnpKG3sLEX"
+        },
+        {
+          "phase": "vault only",
+          "tranche": "senior",
+          "shares": 899.999998,
+          "status": "paid",
+          "paidUsd": 890.999967,
+          "sig": "4r2zhMihJnLJzpc6gihJDL4qy3SEtdDG8TsDVfdsYxiTnYHDxkYRNKCapetGYN92iMZ6p6q66DG3vPpZ4VEc6SJS"
+        },
+        {
+          "phase": "vault only",
+          "tranche": "long",
+          "shares": 2999.99992,
+          "status": "insufficient liquidity",
+          "paidUsd": 0
+        },
+        {
+          "phase": "retry",
+          "tranche": "short",
+          "shares": 1000.001,
+          "status": "below wallet minimum",
+          "paidUsd": 0
+        },
+        {
+          "phase": "retry",
+          "tranche": "long",
+          "shares": 2999.99992,
+          "status": "paid",
+          "paidUsd": 7365.719612,
+          "sig": "3rxUR3yfsW2JUH7FyPrTA6H3qvDeYsCDT6vphbawGkUwsmv7w59LWKKeuWhztdr8LLozXn1DtCNNz9r3eSNYQ4ha"
+        }
+      ],
+      "unassisted": {
+        "vaultUsd": 4268.638323,
+        "paidUsd": 9231.361677,
+        "deskStock": 10,
+        "deskUsdy": 1946.235348,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 5663.123078,
+        "allClaimsUsd": 15966.491397,
+        "assetsLessClaimsUsd": -6034.729996,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.45524,
+            "issuedClaimUsd": 7365.719803,
+            "seedClaimUsd": 8395.064952
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.641722,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 205.706641
+          }
+        }
+      },
+      "fills": [
+        {
+          "asset": "AAPLx",
+          "amountRaw": "1000000000",
+          "quotedUsdcRaw": "3414142765",
+          "minimumUsdcRaw": "3380001338",
+          "actualUsdcRaw": "3414156862",
+          "slot": 480901580,
+          "route": [
+            "Raydium CLMM",
+            "Whirlpool",
+            "Whirlpool"
+          ],
+          "sig": "3BRQsc2pqJNBop7nHQL2etePbjYW8V58LEkbsgo3N3DYr1oHVfP7fz5dnYn5w5q3uUwoj7KC3TgsXhzupBVrx4Le"
+        },
+        {
+          "asset": "USDY",
+          "amountRaw": "1946235348",
+          "quotedUsdcRaw": "2243861203",
+          "minimumUsdcRaw": "2221422591",
+          "actualUsdcRaw": "2243861203",
+          "slot": 480901582,
+          "route": [
+            "Whirlpool"
+          ],
+          "sig": "5588M5gq9JGnPxCf9TspvLLDab5YGJSSkJz7VyEPHc5Jc6TwBqyfvXfeJGhPH8j58jwnD7d6ELBJa4yrntvsUsUk"
+        }
+      ],
+      "ending": {
+        "vaultUsd": 2560.936776,
+        "paidUsd": 16597.081289,
+        "deskStock": 0,
+        "deskUsdy": 0,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 0,
+        "allClaimsUsd": 8600.775013,
+        "assetsLessClaimsUsd": -6039.838237,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.455241,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 8395.068372
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.641722,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 205.706641
+          }
+        }
+      }
+    },
+    {
+      "scenario": "up60",
+      "order": "seniorFirst",
+      "custody": "buy inventory",
+      "reserveUsd": 0,
+      "entryFill": {
+        "source": "funded fixture maker",
+        "spreadBps": 50,
+        "spentUsd": 13499.999996,
+        "stockBought": 46.91157136,
+        "usdyBought": 2955.682279,
+        "sig": "Ww8ZVzHxKqD7uxqVzUZCvqH46MmVednHS6mZcnEsjTmU1aQ3kStfRZQTc7DjiPZrzC6cNBQ6NBnxhjqPis7XvmG"
+      },
+      "openingStockUsd": 213.702758,
+      "openingUsdyUsd": 1.152933,
+      "opening": {
+        "vaultUsd": 0.000004,
+        "paidUsd": 0,
+        "deskStock": 56.91157136,
+        "deskUsdy": 4901.917627,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 17813.742356,
+        "allClaimsUsd": 17877.479155,
+        "assetsLessClaimsUsd": -63.736795,
+        "byTranche": {
+          "long": {
+            "navUsd": 1,
+            "issuedClaimUsd": 2999.99992,
+            "seedClaimUsd": 3419.244128
+          },
+          "short": {
+            "navUsd": 0.997911,
+            "issuedClaimUsd": 997.911997,
+            "seedClaimUsd": 639.768998
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 8999.999974,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 1,
+            "issuedClaimUsd": 500,
+            "seedClaimUsd": 320.554137
+          }
+        }
+      },
+      "ticks": [
+        {
+          "factor": 1.6,
+          "impactBps": 100,
+          "long": "none",
+          "short": "buy_rwa_to_cover"
+        }
+      ],
+      "stressed": {
+        "vaultUsd": 0.000004,
+        "paidUsd": 0,
+        "deskStock": 56.91157136,
+        "deskUsdy": 4901.917627,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 25111.038168,
+        "allClaimsUsd": 25198.176765,
+        "assetsLessClaimsUsd": -87.138593,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.44122,
+            "issuedClaimUsd": 7323.659804,
+            "seedClaimUsd": 8347.12715
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 8999.999974,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.642724,
+            "issuedClaimUsd": 321.362,
+            "seedClaimUsd": 206.027837
+          }
+        }
+      },
+      "trades": [
+        {
+          "phase": "vault only",
+          "tranche": "senior",
+          "shares": 8099.999976,
+          "status": "insufficient liquidity",
+          "paidUsd": 0
+        },
+        {
+          "phase": "vault only",
+          "tranche": "short",
+          "shares": 1000.001,
+          "status": "below wallet minimum",
+          "paidUsd": 0
+        },
+        {
+          "phase": "vault only",
+          "tranche": "mezz",
+          "shares": 500,
+          "status": "insufficient liquidity",
+          "paidUsd": 0
+        },
+        {
+          "phase": "vault only",
+          "tranche": "senior",
+          "shares": 8999.999974,
+          "status": "insufficient liquidity",
+          "paidUsd": 0
+        },
+        {
+          "phase": "vault only",
+          "tranche": "long",
+          "shares": 2999.99992,
+          "status": "insufficient liquidity",
+          "paidUsd": 0
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "senior",
+          "shares": 8099.999976,
+          "status": "paid",
+          "paidUsd": 8018.99971,
+          "sig": "49kH4zwoTMpkhyx7CsfeRpkghjCU6Zofm7nCGwx479sxvQyKmtTE8LEhAQaQ6KrsiuN1BzEtyJ8uX6w53fPzMS7w"
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "short",
+          "shares": 1000.001,
+          "status": "below wallet minimum",
+          "paidUsd": 0
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "mezz",
+          "shares": 500,
+          "status": "paid",
+          "paidUsd": 321.362,
+          "sig": "5kZq5BwuvdtpZCqTSYdGREt57FBLf3yb2k4douAUqGqPMZ5LkNT4d3EvueRW4vmCPUX17664g3fPziSFtFqdcYgd"
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "senior",
+          "shares": 899.999998,
+          "status": "paid",
+          "paidUsd": 890.999967,
+          "sig": "3pz4pnm4UWWHRR1FmZWPu5sTRxU2Y1rYSYTtFuTd9mdMPupZH4y41kdkLpDfxFicoVJ1ZpJo6BZBA6WYRYxLsyP5"
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "long",
+          "shares": 2999.99992,
+          "status": "paid",
+          "paidUsd": 7365.719612,
+          "sig": "3GcJuivRy9sBtxiR7VSjjRRiZBLVdgh3wAw5m4hqbjXncyrA5TjUbmcfadTufTgHUAihhWej3VW6NBqhBBE3DJgm"
+        },
+        {
+          "phase": "retry",
+          "tranche": "short",
+          "shares": 1000.001,
+          "status": "below wallet minimum",
+          "paidUsd": 0
+        }
+      ],
+      "unassisted": {
+        "vaultUsd": 0.000004,
+        "paidUsd": 0,
+        "deskStock": 56.91157136,
+        "deskUsdy": 4901.917627,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 25111.038168,
+        "allClaimsUsd": 25198.176765,
+        "assetsLessClaimsUsd": -87.138593,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.44122,
+            "issuedClaimUsd": 7323.659804,
+            "seedClaimUsd": 8347.12715
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 8999.999974,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.642724,
+            "issuedClaimUsd": 321.362,
+            "seedClaimUsd": 206.027837
+          }
+        }
+      },
+      "fills": [
+        {
+          "asset": "AAPLx",
+          "amountRaw": "5691157136",
+          "quotedUsdcRaw": "19364068374",
+          "minimumUsdcRaw": "19170427691",
+          "actualUsdcRaw": "19364096467",
+          "slot": 480901602,
+          "route": [
+            "Raydium CLMM",
+            "Raydium CLMM",
+            "Whirlpool"
+          ],
+          "sig": "5xVLHeJFFpDcYa1G5eY15oSjKmumk4SEA2EL8zeM5iy2zCExeoETE6qtw9zpxmtTaMBKFNXh8MbKKwBfzz5JT4Ax"
+        },
+        {
+          "asset": "USDY",
+          "amountRaw": "4901917627",
+          "quotedUsdcRaw": "5651467943",
+          "minimumUsdcRaw": "5594953264",
+          "actualUsdcRaw": "5651467943",
+          "slot": 480901603,
+          "route": [
+            "Whirlpool"
+          ],
+          "sig": "CwERVWqHkew7xdz1GvimAVrFj36mGUskY4DLvsKBkmAo5LSqBS6oUmfs6dxmbpdpNFAno5CKS45pwFVtFuPs5Sa"
+        }
+      ],
+      "ending": {
+        "vaultUsd": 8418.483125,
+        "paidUsd": 16597.081289,
+        "deskStock": 0,
+        "deskUsdy": 0,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 0,
+        "allClaimsUsd": 8600.775013,
+        "assetsLessClaimsUsd": -182.291888,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.455241,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 8395.068372
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.641722,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 205.706641
+          }
+        }
+      }
+    },
+    {
+      "scenario": "up60",
+      "order": "seniorFirst",
+      "custody": "buy inventory + reserve",
+      "reserveUsd": 1350,
+      "entryFill": {
+        "source": "funded fixture maker",
+        "spreadBps": 50,
+        "spentUsd": 13499.999996,
+        "stockBought": 46.91157136,
+        "usdyBought": 2955.682279,
+        "sig": "jdoQesJCWXoQdetZ4NsuNmtxhFbZW1PVdzwHY9Em6vRjJvP2mDKBAXB9RgoEQBxcXmTGaoKdoRJDsfYHnXmAUY8"
+      },
+      "openingStockUsd": 213.702758,
+      "openingUsdyUsd": 1.152933,
+      "opening": {
+        "vaultUsd": 1350.000004,
+        "paidUsd": 0,
+        "deskStock": 56.91157136,
+        "deskUsdy": 4901.917627,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 17813.742356,
+        "allClaimsUsd": 17877.479155,
+        "assetsLessClaimsUsd": 1286.263205,
+        "byTranche": {
+          "long": {
+            "navUsd": 1,
+            "issuedClaimUsd": 2999.99992,
+            "seedClaimUsd": 3419.244128
+          },
+          "short": {
+            "navUsd": 0.997911,
+            "issuedClaimUsd": 997.911997,
+            "seedClaimUsd": 639.768998
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 8999.999974,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 1,
+            "issuedClaimUsd": 500,
+            "seedClaimUsd": 320.554137
+          }
+        }
+      },
+      "ticks": [
+        {
+          "factor": 1.6,
+          "impactBps": 100,
+          "long": "none",
+          "short": "buy_rwa_to_cover"
+        }
+      ],
+      "stressed": {
+        "vaultUsd": 1350.000004,
+        "paidUsd": 0,
+        "deskStock": 56.91157136,
+        "deskUsdy": 4901.917627,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 25111.038168,
+        "allClaimsUsd": 25198.176765,
+        "assetsLessClaimsUsd": 1262.861407,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.44122,
+            "issuedClaimUsd": 7323.659804,
+            "seedClaimUsd": 8347.12715
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 8999.999974,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.642724,
+            "issuedClaimUsd": 321.362,
+            "seedClaimUsd": 206.027837
+          }
+        }
+      },
+      "trades": [
+        {
+          "phase": "vault only",
+          "tranche": "senior",
+          "shares": 8099.999976,
+          "status": "insufficient liquidity",
+          "paidUsd": 0
+        },
+        {
+          "phase": "vault only",
+          "tranche": "short",
+          "shares": 1000.001,
+          "status": "below wallet minimum",
+          "paidUsd": 0
+        },
+        {
+          "phase": "vault only",
+          "tranche": "mezz",
+          "shares": 500,
+          "status": "paid",
+          "paidUsd": 321.362,
+          "sig": "67VzDewCua9jqGLfurmGfQQFWjvGY9Q5RwQvvUTDNQswRZLnCjyTFZyBqoztxczkc67ii5qAkvJcY5HaDHbDxTHp"
+        },
+        {
+          "phase": "vault only",
+          "tranche": "senior",
+          "shares": 8999.999974,
+          "status": "insufficient liquidity",
+          "paidUsd": 0
+        },
+        {
+          "phase": "vault only",
+          "tranche": "long",
+          "shares": 2999.99992,
+          "status": "insufficient liquidity",
+          "paidUsd": 0
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "senior",
+          "shares": 8099.999976,
+          "status": "paid",
+          "paidUsd": 8018.99971,
+          "sig": "2GJ4BpkT7Jmv5WNhEyDK8khaDEfhxB6hRErdhYkM6rraPFp8ufgbM9gwtRzyHHQaicQUKUZkCUqmo8kMxzM2YKV1"
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "short",
+          "shares": 1000.001,
+          "status": "below wallet minimum",
+          "paidUsd": 0
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "senior",
+          "shares": 899.999998,
+          "status": "paid",
+          "paidUsd": 890.999967,
+          "sig": "5Lnyw8vqoo6tQK89VUNLLiiuY3G45k9V85urismnb7Jxzr3Ly1VMJC5ggZnM9cg4eF1iS57vE4PLn5MrRyr19V1v"
+        },
+        {
+          "phase": "after liquidation",
+          "tranche": "long",
+          "shares": 2999.99992,
+          "status": "paid",
+          "paidUsd": 7365.719612,
+          "sig": "2Y1TqAaLwbCG3DA1YjL8hSTEqe27bakc5HZfjwGeMXA6LqeTGBowAtuzfS5euynWW3esWf6jDChDzKWhTWXVe36M"
+        },
+        {
+          "phase": "retry",
+          "tranche": "short",
+          "shares": 1000.001,
+          "status": "below wallet minimum",
+          "paidUsd": 0
+        }
+      ],
+      "unassisted": {
+        "vaultUsd": 1028.638004,
+        "paidUsd": 321.362,
+        "deskStock": 56.91157136,
+        "deskUsdy": 4901.917627,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 25111.038168,
+        "allClaimsUsd": 24876.493569,
+        "assetsLessClaimsUsd": 1263.182603,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.44122,
+            "issuedClaimUsd": 7323.659804,
+            "seedClaimUsd": 8347.12715
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 8999.999974,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.641722,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 205.706641
+          }
+        }
+      },
+      "fills": [
+        {
+          "asset": "AAPLx",
+          "amountRaw": "5691157136",
+          "quotedUsdcRaw": "19364068374",
+          "minimumUsdcRaw": "19170427691",
+          "actualUsdcRaw": "19364096467",
+          "slot": 480901633,
+          "route": [
+            "Raydium CLMM",
+            "Raydium CLMM",
+            "Whirlpool"
+          ],
+          "sig": "63B3C9SKhKQMZvGeCu3GGNgVdbtNZmx5grbkmVSDt9J4dcd3ghKTt3LT88Cwb3ppSsAC42G8PTuPFLGpjZtDC564"
+        },
+        {
+          "asset": "USDY",
+          "amountRaw": "4901917627",
+          "quotedUsdcRaw": "5651467943",
+          "minimumUsdcRaw": "5594953264",
+          "actualUsdcRaw": "5651467943",
+          "slot": 480901646,
+          "route": [
+            "Whirlpool"
+          ],
+          "sig": "5SzaL9f7innp4Dkwqp67TzVRSzTZrEzZkAiNpkpAzyVsoKKRsSj4pQdvf3Lt8jEGpdCW8ASrmavanz7kKBRaMX1V"
+        }
+      ],
+      "ending": {
+        "vaultUsd": 9768.483125,
+        "paidUsd": 16597.081289,
+        "deskStock": 0,
+        "deskUsdy": 0,
+        "deskCashUsd": 0,
+        "deskMarkUsd": 0,
+        "allClaimsUsd": 8600.775013,
+        "assetsLessClaimsUsd": 1167.708112,
+        "byTranche": {
+          "long": {
+            "navUsd": 2.455241,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 8395.068372
+          },
+          "short": {
+            "navUsd": 0,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "senior": {
+            "navUsd": 1,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 0
+          },
+          "mezz": {
+            "navUsd": 0.641722,
+            "issuedClaimUsd": 0,
+            "seedClaimUsd": 205.706641
+          }
+        }
+      }
+    }
+  ]
+}

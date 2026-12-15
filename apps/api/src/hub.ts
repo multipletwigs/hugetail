@@ -1,3 +1,4 @@
+import { fetchUsdyYield } from "./usdyYield.ts"
 import { FeedSource } from "./coingecko.ts"
 import { PRICE_SCALE } from "./engine.ts"
 import { buildCandles, buildSeries, type RangeKey } from "./history.ts"
@@ -47,6 +48,8 @@ export class Hub {
   private listeners = new Set<(state: HubState) => void>()
   private pollTimer: NodeJS.Timeout | undefined
   private busy = false
+  private usdyYield: Awaited<ReturnType<typeof fetchUsdyYield>> | null = null
+  private nextYieldFetch = 0
 
   private readonly chain: Chain | undefined
   private faucetAt = new Map<string, number>()
@@ -100,9 +103,24 @@ export class Hub {
     }
   }
 
+  // One issuer quote for all markets. Never delay an oracle update for it.
+  async refreshUsdyYield(): Promise<void> {
+    if (Date.now() < this.nextYieldFetch) return
+    this.nextYieldFetch = Date.now() + 5 * 60_000
+    try {
+      this.usdyYield = await fetchUsdyYield()
+      this.nextYieldFetch = Date.now() + 3_600_000
+      this.emit()
+    } catch (error) {
+      console.warn("Could not refresh USDY yield estimate", error)
+    }
+  }
+
   startPolling(intervalMs = Number(process.env.KEEPER_POLL_MS ?? "2000")): void {
     if (this.pollTimer) return
+    void this.refreshUsdyYield()
     this.pollTimer = setInterval(() => {
+      void this.refreshUsdyYield()
       void this.tick().catch(() => {
         // Keep the background loop resilient during transient RPC or feed errors.
       })
@@ -218,6 +236,10 @@ export class Hub {
     )
     const accounts = await Promise.all([usdcMint, ...slots.map((s) => s.mint)].map((m) => ataOf(wallet, m)))
     const [amounts, lamports] = await Promise.all([chain.tokenAmounts(accounts), chain.solBalance(wallet)])
+    const costs = await Promise.all(slots.map(({ mint }, i) => {
+      const shares = amounts[i + 1]!
+      return shares ? chain.positionCost(wallet, accounts[i + 1]!, accounts[0]!, mint, shares) : null
+    }))
     const positions = slots.flatMap(({ keeper, tranche }, i) => {
       const shares = amounts[i + 1]!
       if (shares === 0n) return []
@@ -228,12 +250,14 @@ export class Hub {
           tranche,
           token: keeper.tokenOf(tranche),
           shares: toNum(shares),
+          costUsd: costs[i] == null ? null : toNum(costs[i]),
           valueUsd: toNum((shares * keeper.navE6(tranche)) / PRICE_SCALE)
         }
       ]
     })
     return {
       address: wallet,
+      faucetReadyAt: this.faucetAt.has(wallet) ? this.faucetAt.get(wallet)! + FAUCET_COOLDOWN_MS : 0,
       sol: Number(lamports) / 1e9,
       usdc: toNum(amounts[0]!),
       positions
@@ -253,6 +277,10 @@ export class Hub {
       throw new Error("Amount must be greater than zero")
     }
     const amount = toE6(req.amount)
+    if (req.side === "buy" && req.tranche === "mezz") keeper.checkMezzDeposit(amount)
+    if (req.side === "buy" && req.tranche === "short" && amount > keeper.shortCapacityUsd()) {
+      throw new Error("Short capacity changed. Check the available amount and try again.")
+    }
     const nav = keeper.navE6(req.tranche)
     if (nav <= 0n) throw new Error("This tranche has no value right now")
     const quoted = req.side === "buy" ? (amount * PRICE_SCALE) / nav : (amount * nav) / PRICE_SCALE
@@ -314,14 +342,15 @@ export class Hub {
     const equityE6 = this.cashE6 + positionsE6
     return {
       markets,
+      usdyYield: this.usdyYield && Date.now() - this.usdyYield.fetchedAt < 86_400_000 ? this.usdyYield : null,
       /** Set when markets are live on a cluster and trades are signed by the user's wallet. */
       chain:
         this.chain && this.tradable().length > 0
           ? {
-              cluster: this.chain.cluster,
+              cluster: this.chain.cluster === "mainnet-fork" && process.env.FORK_ACCESS_TOKEN ? "surfpool" : this.chain.cluster,
               faucetUsd: toNum(FAUCET_USDC_E6),
               // Only a local fork's RPC is shared, for explorer links: a cluster RPC may carry a key.
-              ...(this.chain.cluster === "mainnet-fork" ? { rpcUrl: this.chain.rpcUrl } : {})
+              ...(this.chain.cluster === "mainnet-fork" && !process.env.FORK_ACCESS_TOKEN ? { rpcUrl: this.chain.rpcUrl } : {})
             }
           : null,
       account: {

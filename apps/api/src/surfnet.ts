@@ -50,7 +50,11 @@ export async function setTokenBalance(
   rpcUrl: string,
   owner: string,
   mint: string,
-  amount: bigint
+  amount: bigint,
+  tokenProgram?: string
 ): Promise<void> {
-  await call(rpcUrl, "surfnet_setTokenAccount", [owner, mint, { amount: Number(amount) }])
+  if (amount < 0n || amount > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Invalid Surfpool token amount")
+  const params = [owner, mint, { amount: Number(amount) }]
+  if (tokenProgram) params.push(tokenProgram)
+  await call(rpcUrl, "surfnet_setTokenAccount", params)
 }

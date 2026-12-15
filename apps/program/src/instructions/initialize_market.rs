@@ -100,7 +100,7 @@ pub fn handle_initialize_market(
         .checked_sub(args.initial_short_borrow_rwa)
         .ok_or(ErrorCode::MathOverflow)?;
 
-    // Split initial 75% short cushion 1/3 Mezzanine (25% of debt) + 2/3 Short Junior (50% of debt) -> 2.0x Short!
+    // Split initial 75% short cushion 1/3 Leveraged Earn (25% of debt) + 2/3 Short Junior (50% of debt) -> 2.0x Short!
     let short_mezz_supply = args.initial_short_usdc / 3;
     let short_junior_supply = args
         .initial_short_usdc

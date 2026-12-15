@@ -1,0 +1,287 @@
+<div id="ht-receipts">
+<style>
+#ht-receipts{--a:var(--viz-series-1);--b:var(--viz-series-2);--c:var(--viz-series-3);--d:var(--viz-series-4);--neutral:color-mix(in srgb,var(--foreground) 8%,transparent);--loss:color-mix(in srgb,var(--red) 68%,var(--foreground));--gain:color-mix(in srgb,var(--green) 65%,var(--foreground));container-type:inline-size;line-height:1.42}
+#ht-receipts .ht-pane{display:grid;gap:16px;padding:16px 0 4px}
+#ht-receipts .ht-top{padding:0 88px 12px 0}
+#ht-receipts .ht-even{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:4px 12px}
+#ht-receipts .ht-stack{display:grid;gap:8px}
+#ht-receipts .ht-fork{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#ht-receipts .ht-node{--s:var(--a);background:color-mix(in srgb,var(--s) 9%,transparent);border-radius:12px;padding:13px 15px;min-width:0}
+#ht-receipts .ht-other{--s:var(--b)}
+#ht-receipts .ht-center{text-align:center}
+#ht-receipts .ht-number{font-size:1.5em;letter-spacing:-.025em;font-weight:500}
+#ht-receipts .ht-flow{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px 10px}
+#ht-receipts .ht-arrow{color:color-mix(in srgb,var(--a) 70%,var(--foreground));font-size:1.25em}
+#ht-receipts .ht-rail{display:flex;border-radius:5px;background:var(--neutral);height:13px;overflow:hidden}
+#ht-receipts .ht-block{background:var(--s,var(--a));height:100%}
+#ht-receipts .ht-key{display:inline-block;background:var(--s,var(--a));width:10px;height:10px;border-radius:3px;margin-right:6px}
+#ht-receipts .ht-down{color:var(--loss)}
+#ht-receipts .ht-up{color:var(--gain)}
+#ht-receipts .ht-muted{color:var(--muted-foreground)}
+#ht-receipts .ht-step{display:grid;grid-template-columns:30px 1fr;gap:10px;align-items:start}
+#ht-receipts .ht-step>span:first-child{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:var(--neutral);font-weight:500}
+#ht-receipts .ht-box{display:grid;gap:12px;border:1px solid var(--border);border-radius:14px;padding:14px}
+#ht-receipts .ht-branch{width:50%;height:18px;margin:auto;border:1.5px solid var(--muted-foreground);border-bottom:none;border-radius:9px 9px 0 0;position:relative}
+#ht-receipts .ht-branch:before{content:"";position:absolute;left:50%;top:-12px;height:11px;border-left:1.5px solid var(--muted-foreground)}
+#ht-receipts .ht-lead{padding-bottom:11px}
+#ht-receipts .ht-gap{padding-top:10px}
+#ht-receipts .ht-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline}
+#ht-receipts .ht-line>span:last-child{text-align:right}
+#ht-receipts .ht-rule{border-top:1px solid var(--border);padding-top:12px}
+#ht-receipts .ht-ticket{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 0}
+#ht-receipts .ht-coin{display:grid;place-items:center;border-radius:50%;width:40px;height:40px;background:color-mix(in srgb,var(--a) 17%,transparent)}
+#ht-receipts .ht-small{font-size:var(--font-size-sm,12px)}
+#ht-receipts .ht-split{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;text-align:center}
+#ht-receipts .ht-split>div{min-width:0}
+@container(max-width:480px){
+#ht-receipts .ht-node{padding:10px}
+#ht-receipts .ht-fork{gap:8px}
+#ht-receipts .ht-number{font-size:1.22em}
+#ht-receipts .ht-narrow{grid-template-columns:1fr}
+#ht-receipts .ht-split{grid-template-columns:1fr}
+#ht-receipts .ht-turn{transform:rotate(90deg)}
+#ht-receipts .ht-box{padding:10px}
+}
+@media(prefers-reduced-motion:no-preference){#ht-receipts .ht-block{transition:width .22s ease}}
+</style>
+<div class="ht-top"><h2>What backs one token?</h2><div class="text-small text-muted">Hylo and Hugetail on Solana</div></div>
+<div class="nav nav-pills" role="tablist" aria-label="Explore the two protocols">
+<button class="nav-link active" id="ht-tab-hylo" type="button" role="tab" aria-selected="true" aria-controls="ht-hylo">Hylo’s LST</button>
+<button class="nav-link" id="ht-tab-book" type="button" role="tab" aria-selected="false" aria-controls="ht-book">Solana vaults</button>
+<button class="nav-link" id="ht-tab-pools" type="button" role="tab" aria-selected="false" aria-controls="ht-pools">Hugetail</button>
+<button class="nav-link" id="ht-tab-keeper" type="button" role="tab" aria-selected="false" aria-controls="ht-keeper">Keeper</button>
+</div>
+<div id="ht-hylo" role="tabpanel" aria-labelledby="ht-tab-hylo">
+<div class="ht-pane">
+<div class="ht-even"><h3>One receipt, two valuations</h3><span class="text-small text-muted">11 Dec 2026 · reported rates</span></div>
+<div class="viz-row" role="group" aria-label="Hylo incident">
+<button type="button" class="btn" data-hylo="before" aria-pressed="false">Before donation</button>
+<button type="button" class="btn" data-hylo="after" aria-pressed="true">During exploit</button>
+</div>
+<div aria-live="polite" class="tabular-nums">
+<div class="ht-center ht-lead">
+<div class="ht-ticket"><span class="ht-coin"><i data-lucide="layers" aria-hidden="true"></i></span><div><h3>1 hyloSOL</h3><div class="text-small">A tradable share of staked SOL</div></div></div>
+<div class="text-small" data-value="backing">More SOL in the pool · No new receipts issued</div>
+</div>
+<div class="ht-branch" aria-hidden="true"></div>
+<div class="ht-fork">
+<div class="ht-node ht-stack">
+<div><h3>Live rate</h3><div class="ht-small">Stake pool now</div></div>
+<div><span class="ht-number" data-value="live">1.2309</span> SOL</div>
+<div class="ht-rail" aria-hidden="true"><span class="ht-block" data-bar="live" style="width:94.68%"></span></div>
+<div class="ht-small" data-value="liveUsd">$123.09 per receipt</div>
+</div>
+<div class="ht-node ht-other ht-stack">
+<div><h3>Stored rate</h3><div class="ht-small">Start of the epoch</div></div>
+<div><span class="ht-number">1.0894</span> SOL</div>
+<div class="ht-rail" aria-hidden="true"><span class="ht-block" style="width:83.8%"></span></div>
+<div class="ht-small">$108.94 per receipt</div>
+</div>
+</div>
+<div class="ht-even ht-gap"><span class="text-small text-muted">Example SOL price held at $100</span><h3 data-value="gap">$14.15 gap · 13.0%</h3></div>
+</div>
+<div class="ht-rule ht-stack">
+<div class="ht-even"><h3>Shared Earn Pool</h3><span class="text-small">eHYUSD holders</span></div>
+<div class="ht-flow text-small"><span>Trades at conflicting rates</span><span class="ht-arrow">→</span><span>Rebalance losses</span><span class="ht-arrow">→</span><span>hyUSD burned</span></div>
+<div class="ht-rail" aria-hidden="true"><span class="ht-block" data-bar="left" style="width:22.06%"></span><span class="ht-block" data-bar="burn" style="--s:var(--red);width:77.94%"></span></div>
+<div class="ht-even text-small tabular-nums" aria-live="polite"><span data-value="left">2.79M hyUSD left</span><span class="ht-down" data-value="burn">9.86M burned · 78%</span></div>
+<div class="text-small text-muted">Reported incident totals · Separate from the $100 illustration</div>
+</div>
+<div class="ht-rule ht-even text-small"><span>QuickNode · Price freshness and donations</span><span>pp. 55, 81–84</span></div>
+</div>
+</div>
+<div id="ht-book" role="tabpanel" aria-labelledby="ht-tab-book" hidden>
+<div class="ht-pane">
+<div><h3>What changed in the vault?</h3><div class="text-small text-muted">QuickNode’s managed fund · Simplified example with 100 USDC and 100 shares</div></div>
+<div class="viz-row" role="group" aria-label="How 20 USDC arrive">
+<button type="button" class="btn" data-book="deposit" aria-pressed="false">Deposit 20 USDC</button>
+<button type="button" class="btn" data-book="gift" aria-pressed="true">Donate 20 USDC</button>
+</div>
+<div class="tabular-nums" aria-live="polite">
+<div class="ht-center ht-lead">
+<div class="ht-ticket"><span class="ht-coin"><i data-lucide="wallet" aria-hidden="true"></i></span><h3>Wallet signs</h3></div>
+<div data-value="route">Direct transfer via the Token Program</div>
+</div>
+<div class="ht-branch" aria-hidden="true"></div>
+<div class="ht-fork">
+<div class="ht-node ht-stack"><div><h3>Vault</h3><div class="ht-small">Token account</div></div><div><span class="ht-number">120</span> USDC</div><div class="ht-rail" aria-hidden="true"><span class="ht-block" style="width:100%"></span></div><div class="ht-small">Tokens present</div></div>
+<div class="ht-node ht-other ht-stack"><div><h3>Fund ledger</h3><div class="ht-small">Program data account</div></div><div><span class="ht-number" data-value="ledger">100</span> USDC</div><div class="ht-rail" aria-hidden="true"><span class="ht-block" data-bar="ledger" style="width:83.33%"></span></div><div class="ht-small">Counted for pricing</div></div>
+</div>
+<div class="ht-stack ht-gap">
+<div class="ht-line"><span>Mint account · Total shares</span><span data-value="shares">100 → 100</span></div>
+<div class="ht-line"><span>New shares for sender</span><span data-value="minted">0</span></div>
+<div class="ht-line"><span>Untracked surplus</span><span data-value="surplus">20 USDC</span></div>
+<div class="ht-line ht-rule"><h3>Fund value per share</h3><h3>1 USDC</h3></div>
+</div>
+</div>
+<div class="ht-box">
+<div class="ht-step"><span><i data-lucide="key-round" aria-hidden="true"></i></span><div><h3>Who can spend the vault’s tokens?</h3><div class="text-small">The fund program uses its program-derived address (PDA) as vault authority. The PDA has no private key.</div></div></div>
+<div class="ht-step"><span><i data-lucide="arrow-down-to-line" aria-hidden="true"></i></span><div><h3>Who can send tokens in?</h3><div class="text-small">Anyone with the tokens. Only a recognized deposit adds shares in this example.</div></div></div>
+</div>
+<div class="ht-rule ht-even text-small"><span>QuickNode · Token accounts, PDAs and managed funds</span><span>pp. 41, 47, 234–235</span></div>
+</div>
+</div>
+<div id="ht-pools" role="tabpanel" aria-labelledby="ht-tab-pools" hidden>
+<div class="ht-pane">
+<div><h3>Who absorbs a stock price move?</h3><div class="text-small text-muted">One jump from $100 · Before keeper trades, fees or yield</div></div>
+<div class="ht-split">
+<div class="ht-node"><h3>Long pool buys 3 shares</h3><div class="ht-small">$100 Long + $200 Earn</div></div>
+<div><div class="text-small">Lends 1 share</div><div class="ht-arrow ht-turn" aria-hidden="true">⟶</div></div>
+<div class="ht-node ht-other"><h3>Short pool sells 1 share</h3><div class="ht-small">$100 sale + $50 Short + $25 Leveraged Earn</div></div>
+</div>
+<div>
+<label class="form-label" for="ht-stock"><span class="ht-even"><span>Stock price</span><span class="tabular-nums" data-value="price">$160 · +60%</span></span></label>
+<input type="range" id="ht-stock" class="form-range" min="50" max="200" step="1" value="160">
+<div class="ht-even text-small text-muted"><span>$50</span><span>$100 open</span><span>$150</span><span>$200</span></div>
+</div>
+<div class="ht-stack tabular-nums" aria-live="polite">
+<div class="ht-even"><h3>How the $175 collateral is used</h3><span class="text-small" data-value="repay">Owes 1 share worth $160</span></div>
+<div class="ht-rail" aria-hidden="true"><span class="ht-block" data-bar="debt"></span><span class="ht-block" data-bar="le" style="--s:var(--c)"></span><span class="ht-block" data-bar="short" style="--s:var(--b)"></span></div>
+<div class="ht-even text-small"><span><i class="ht-key"></i>Repay <span data-value="debt"></span></span><span><i class="ht-key" style="--s:var(--c)"></i>Leveraged Earn <span data-value="le"></span></span><span><i class="ht-key" style="--s:var(--b)"></i>Short <span data-value="short"></span></span></div>
+<div class="ht-gap"><h3 data-value="hit"></h3><div class="text-small" data-value="detail"></div></div>
+<table class="table table-sm">
+<thead><tr><th>Position</th><th class="text-end">Start</th><th class="text-end">Now</th><th class="text-end">Change</th></tr></thead>
+<tbody>
+<tr><td>Short</td><td class="text-end">$50</td><td class="text-end" data-value="s1"></td><td class="text-end" data-value="d1"></td></tr>
+<tr><td>Leveraged Earn</td><td class="text-end">$25</td><td class="text-end" data-value="s2"></td><td class="text-end" data-value="d2"></td></tr>
+<tr><td>Long</td><td class="text-end">$100</td><td class="text-end" data-value="s3"></td><td class="text-end" data-value="d3"></td></tr>
+<tr><td>Earn</td><td class="text-end">$200</td><td class="text-end" data-value="s4"></td><td class="text-end" data-value="d4"></td></tr>
+</tbody></table>
+<div class="ht-even text-small"><span>2 shares held + $175 in USDY</span><span data-value="total"></span></div>
+</div>
+<div class="ht-rule ht-stack">
+<h3>Who earns the yield?</h3>
+<div class="text-small">Each $1 of eligible USDY gains · Before costs and limits</div>
+<div class="ht-rail" aria-hidden="true"><span class="ht-block" style="--s:var(--d);width:50%"></span><span class="ht-block" style="--s:var(--c);width:35%"></span><span class="ht-block" style="--s:var(--b);width:15%"></span></div>
+<div class="ht-even text-small"><span><i class="ht-key" style="--s:var(--d)"></i>Earn 50¢</span><span><i class="ht-key" style="--s:var(--c)"></i>Leveraged Earn 35¢</span><span><i class="ht-key" style="--s:var(--b)"></i>Short 15¢</span></div>
+<div class="text-small">Long → Earn · 6% annual fee on the amount financing stock</div>
+</div>
+<div class="ht-rule text-small text-muted">Illustrative recoverable values · Hugetail currently counts the full loan even above $175. Leveraged Earn is called mUSDC in code.</div>
+</div>
+</div>
+<div id="ht-keeper" role="tabpanel" aria-labelledby="ht-tab-keeper" hidden>
+<div class="ht-pane">
+<div><h3>Buying back half a share</h3><div class="text-small text-muted">Hugetail’s experimental flash cover · Fixed 2× target · No trading costs</div></div>
+<div class="ht-step"><span>1</span><div class="ht-stack"><div class="ht-even"><h3>Keeper publishes $120</h3><span class="text-small">Transaction 1 · Confirmed</span></div><div class="ht-node ht-even"><span>CoinGecko → Off-chain bot → Market account</span><strong>$100 → $120</strong></div><div class="text-small">Short equity falls from $50 to $30. Leverage rises to 4×.</div></div></div>
+<div class="ht-step"><span>2</span><div class="ht-stack"><div class="ht-even"><h3>Keeper tries to reduce debt</h3><span class="text-small">Transaction 2 · Atomic</span></div>
+<div class="viz-row" role="group" aria-label="Cover outcome"><button type="button" class="btn" data-cover="fill" aria-pressed="true">Swap succeeds</button><button type="button" class="btn" data-cover="fail" aria-pressed="false">Swap fails</button></div>
+<div class="ht-box" aria-live="polite">
+<div class="ht-even"><span>Begin · Check vaults</span><span data-value="begin">✓</span></div>
+<div class="ht-even"><span>Swap · $60 of USDY for ½ share</span><span data-value="swap">✓</span></div>
+<div class="ht-even"><span>Finalize · Verify received stock</span><span data-value="end">✓</span></div>
+<div class="ht-rule"><h3 data-value="status">Half a share returned</h3><div class="text-small" data-value="effect">The next $1 rise costs Short 50¢.</div></div>
+</div>
+</div></div>
+<div class="ht-stack tabular-nums" aria-live="polite">
+<div class="ht-line"><span>Published price</span><span>$120 → $120</span></div>
+<div class="ht-line"><span>Collateral</span><span data-value="cash"></span></div>
+<div class="ht-line"><span>Shares still owed</span><span data-value="stock"></span></div>
+<div class="ht-line"><span>Short equity</span><span>$30 → $30</span></div>
+<div class="ht-line"><span>Short leverage</span><span data-value="lev"></span></div>
+</div>
+<div class="text-small text-muted">On local Surfpool, flash covers trade test tokens with a funded demo counterparty. A failed transaction can still incur a network fee.</div>
+<div class="ht-rule ht-even text-small"><span>QuickNode · Atomic transactions and price feeds</span><span>pp. 32, 55, 73</span></div>
+</div>
+</div>
+</div>
+<script>
+(()=>{
+const root=document.getElementById("ht-receipts")
+const q=s=>root.querySelector(s)
+const all=s=>Array.from(root.querySelectorAll(s))
+const val=(key,text)=>{q('[data-value="'+key+'"]').textContent=text}
+const bar=(key,fraction)=>{q('[data-bar="'+key+'"]').style.width=(fraction*100)+'%'}
+const usd=n=>'$'+n
+const slider=q('#ht-stock')
+const initial={hylo:'after',book:'gift',price:160,cover:'fill',tab:'hylo'}
+let state={...initial}
+const tabs=all('[role=tab]')
+const choices=['hylo','book','cover']
+let restoring=false
+function save(){
+  if(restoring)return
+  const {tab,...modelContent}=state
+  window.openai?.setWidgetState?.({modelContent,privateContent:{tab}})?.catch(()=>{})
+}
+function priceMove(){
+ const p=state.price
+ const debt=Math.min(175,p),le=Math.min(25,175-debt),short=175-debt-le
+ const assets=2*p+debt,earn=Math.min(200,assets),long=assets-earn
+ val('price',usd(p)+' · '+(p>100?'+':'')+(p-100)+'%')
+ slider.setAttribute('aria-valuetext',usd(p)+' per share')
+ val('repay','Owes 1 share worth '+usd(p))
+ for(const [name,n] of Object.entries({debt,le,short})){val(name,usd(n));bar(name,n/175)}
+ const starts=[50,25,100,200]
+ ;[short,le,long,earn].forEach((n,i)=>{
+   const diff=n-starts[i],key='d'+(i+1)
+   val('s'+(i+1),usd(n))
+   val(key,(diff<0?'−':diff>0?'+':'')+usd(Math.abs(diff)))
+   const cell=q('[data-value="'+key+'"]')
+   cell.classList.toggle('ht-down',diff<0)
+   cell.classList.toggle('ht-up',diff>0)
+ })
+ val('total',usd(2*p+175)+' total')
+ let title,detail
+ if(p>175){
+   title=usd(p-175)+' of the loan goes unpaid'
+   detail='Short and Leveraged Earn are empty. Long gains '+usd(long-100)+', which is '+usd(p-175)+' less than full repayment would imply.'
+ }else if(p>150){
+   title='Short loses $50, then Leveraged Earn loses '+usd(p-150)
+   detail='After replacing the share, '+usd(175-p)+' remains for Leveraged Earn.'
+ }else if(p>100){
+   title='Short absorbs the '+usd(p-100)+' increase'
+   detail='The share costs more to buy back. Leveraged Earn keeps its $25.'
+ }else if(p===100){
+   title='One share still costs $100'
+   detail='After reserving $100 to repay the loan, $75 remains for both short-side positions.'
+ }else if(assets<200){
+   title='Long loses $100, then Earn loses '+usd(200-assets)
+   detail='Even with the share returned, all three shares together cover only '+usd(assets)+' of the $200 Earn claim.'
+ }else{
+   title='Short gains '+usd(100-p)+' and Long loses '+usd(100-long)
+   detail='Short owes one cheaper share. Long carries the price change on three shares. Earn keeps its $200.'
+ }
+ val('hit',title);val('detail',detail)
+}
+function render(){
+ for(const key of choices)for(const b of all('[data-'+key+']')) b.setAttribute('aria-pressed',String(b.dataset[key]===state[key]))
+ const after=state.hylo==='after'
+ val('backing',after?'More SOL in the pool · No new receipts issued':'Original SOL backing · Original receipt supply')
+ val('live',after?'1.2309':'1.0894');bar('live',(after?1.2309:1.0894)/1.3)
+ val('liveUsd',after?'$123.09 per receipt':'$108.94 per receipt')
+ val('gap',after?'$14.15 gap · 13.0%':'$0 gap · Rates agree')
+ bar('burn',after?9.86/12.65:0);bar('left',after?2.79/12.65:1)
+ val('left',after?'2.79M hyUSD left':'12.65M hyUSD at start')
+ val('burn',after?'9.86M burned · 78%':'0 burned')
+ const gift=state.book==='gift'
+ val('route',gift?'Direct transfer via the Token Program':'Fund program calls the Token Program to transfer and mint')
+ val('ledger',gift?'100':'120');bar('ledger',gift?100/120:1)
+ val('shares',gift?'100 → 100':'100 → 120');val('minted',gift?'0':'20');val('surplus',gift?'20 USDC':'0 USDC')
+ const ok=state.cover==='fill'
+ val('begin',ok?'✓ Checked':'Rolled back');val('swap',ok?'✓ Filled':'Failed');val('end',ok?'✓ Verified':'Skipped')
+ val('status',ok?'Half a share returned':'The entire cover rolls back')
+ val('effect',ok?'The next $1 rise costs Short 50¢.':'The first transaction stands. The next $1 rise still costs Short $1.')
+ val('cash',ok?'$175 → $115':'$175 → $175');val('stock',ok?'1 → ½':'1 → 1');val('lev',ok?'4× → 2×':'4× → 4×')
+ if(Number(slider.value)!==state.price)slider.value=String(state.price)
+ priceMove()
+}
+function restore(snapshot){
+ restoring=true
+ state={...initial}
+ const model=snapshot?.modelContent
+ for(const k of choices)if(all('[data-'+k+']').some(b=>b.dataset[k]===model?.[k]))state[k]=model[k]
+ if(Number.isInteger(model?.price)&&model.price>=50&&model.price<=200)state.price=model.price
+ const selected=tabs.find(t=>t.id==='ht-tab-'+snapshot?.privateContent?.tab)||tabs[0]
+ state.tab=selected.id.slice(7)
+ if(selected.getAttribute('aria-selected')!=='true')selected.click()
+ render()
+ restoring=false
+}
+for(const key of choices)for(const b of all('[data-'+key+']')) b.addEventListener('click',()=>{state[key]=b.dataset[key];render();save()})
+for(const t of tabs)t.addEventListener('click',()=>{state.tab=t.id.slice(7);save()})
+slider.addEventListener('input',()=>{state.price=Number(slider.value);priceMove()})
+slider.addEventListener('change',save)
+window.addEventListener('openai:set_globals',event=>{const g=event.detail?.globals;if(g&&'widgetState' in g)restore(g.widgetState)})
+restore(window.openai?.widgetState)
+})()
+</script>

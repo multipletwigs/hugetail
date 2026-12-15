@@ -237,7 +237,7 @@ export function createInitialMarketFromLiveData(args: {
   const seniorSupply = (totalLongUsd * 2n) / 3n
   const longJuniorSupply = totalLongUsd - seniorSupply
 
-  // Short Mirror Pool: RWA borrowed internally, 175% Pool CR -> 25% Mezzanine + 50% Short Junior = 2.0x Short!
+  // Short Mirror Pool: RWA borrowed internally, 175% Pool CR -> 25% Leveraged Earn + 50% Short Junior = 2.0x Short!
   const shortBorrowRwa = args.seed.shortBorrowRwa
   const shortDebtUsd = rwaToUsd(shortBorrowRwa, args.rwaPriceE6)
   const shortCushionUsd = (shortDebtUsd * 3n) / 4n // 75% cushion
@@ -266,7 +266,7 @@ export function createInitialMarketFromLiveData(args: {
     shortBorrowCapBps: 5_000n,
     longLeverageFeeBps: 600n,
     carryRateBps: 5_000n, // 50% of realized USDY gain -> Seniors
-    mezzYieldBps: 3_500n, // 35% of realized USDY gain -> Mezzanine (15% stays with Short Juniors!)
+    mezzYieldBps: 3_500n, // Leveraged Earn receives 35% of realized USDY gains.
     internalSettleFeeBps: 75n,
     maxOracleDevBps: 100n,
     circuitBreakerCrBps: 13_000n,
@@ -369,6 +369,18 @@ export function remainingShortBorrowCapacity(m: MarketState): bigint {
   const maxLent = (longTotalRwa(m) * m.shortBorrowCapBps) / BPS_SCALE
   const byCap = maxLent > m.longRwaLent ? maxLent - m.longRwaLent : 0n
   return minBigInt(byCap, m.longRwaSpot)
+}
+
+/** Maximum additional margin at the current target leverage. Invert the
+ * program's two floor divisions so an order at the exact boundary can fill. */
+export function shortCapacityUsd(m: MarketState): bigint {
+  const room = remainingShortBorrowCapacity(m)
+  if (room <= 0n || m.oraclePriceE6 <= 0n || shortJuniorNavE6(m) <= 0n || m.paused) return 0n
+  const inventoryUsd = ((room + 1n) * m.oraclePriceE6 - 1n) / PRICE_SCALE
+  const debtRoom = m.maxShortDebtUsd - rwaToUsd(m.shortRwaDebt, m.oraclePriceE6)
+  const borrow = minBigInt(inventoryUsd, minBigInt(debtRoom, m.deskUsdcReserve))
+  if (borrow <= 0n) return 0n
+  return ((borrow + 1n) * BPS_SCALE - 1n) / targetShortLeverageBps(m.ewmaVarE12)
 }
 
 export function computeLongRebalance(m: MarketState): LongRebalancePlan {
@@ -501,8 +513,8 @@ export function computeShortRebalance(m: MarketState, preferInternal = false): S
 
   const longCr = longEffectiveCrBps(m)
   if (jrLev < lowerL && (longCr === null || longCr >= m.lowerCrBps)) {
-    const targetDebt = (targetL * jrEq) / BPS_SCALE
-    const deltaUsd = targetDebt > debtUsd ? targetDebt - debtUsd : 0n
+    const targetDebt = minBigInt((targetL * jrEq) / BPS_SCALE, m.maxShortDebtUsd)
+    const deltaUsd = targetDebt - debtUsd
     if (deltaUsd <= 0n) return { kind: "none" }
     const desiredRwa = usdToRwa(deltaUsd, m.oraclePriceE6)
     const borrowRoom = remainingShortBorrowCapacity(m)
@@ -515,6 +527,75 @@ export function computeShortRebalance(m: MarketState, preferInternal = false): S
   }
 
   return { kind: "none" }
+}
+
+export interface ShortCoverTrigger {
+  isEmergency: boolean
+  maxRwaToCover: bigint
+  settlePxE6: bigint
+  feeBps: bigint
+  internalAllowed: boolean
+}
+
+/** Mirrors Rust `compute_short_cover_trigger`: checks Stage-2 CB and Stage-1 upper leverage band. */
+export function computeShortCoverTrigger(m: MarketState): ShortCoverTrigger | null {
+  if (m.shortRwaDebt === 0n || m.longRwaLent === 0n) return null
+  const poolCr = shortCrBps(m)
+  const vaultUsd = shortVaultUsd(m)
+  const debtUsd = rwaToUsd(m.shortRwaDebt, m.oraclePriceE6)
+  const jrEq = shortJuniorEquityUsd(m)
+  const jrLev = shortJuniorLeverageBps(m)
+  const settlePxE6 =
+    m.dexQuoteLive === 1 && m.dexPriceE6 > m.oraclePriceE6 ? m.dexPriceE6 : m.oraclePriceE6
+  const feeBps = effectiveInternalSettleFeeBps(m)
+
+  const jrExhausted =
+    m.shortMezzSupply > 0n && m.shortJuniorSupply > 0n && jrEq <= m.shortJuniorSupply / 33n
+  if ((poolCr !== null && poolCr < m.circuitBreakerCrBps) || jrExhausted) {
+    let desiredDeltaUsd = 0n
+    if (jrExhausted) {
+      desiredDeltaUsd = debtUsd
+    } else {
+      const targetU = 16_000n * debtUsd
+      const scaledU = vaultUsd * BPS_SCALE
+      desiredDeltaUsd = targetU > scaledU ? (targetU - scaledU) / 6_000n : 0n
+    }
+    const maxRwa = minBigInt(
+      minBigInt(usdToRwa(desiredDeltaUsd, m.oraclePriceE6), m.shortRwaDebt),
+      m.longRwaLent
+    )
+    if (maxRwa <= 0n) return null
+    return {
+      isEmergency: true,
+      maxRwaToCover: maxRwa,
+      settlePxE6,
+      feeBps,
+      internalAllowed: true
+    }
+  }
+
+  const targetL = targetShortLeverageBps(m.ewmaVarE12)
+  const upperL = (targetL * SHORT_UPPER_LEV_MULT_PCT) / 100n
+  if (jrLev > upperL) {
+    const targetDebt = (targetL * jrEq) / BPS_SCALE
+    const deltaUsd = debtUsd > targetDebt ? debtUsd - targetDebt : 0n
+    const maxRwa = minBigInt(
+      minBigInt(usdToRwa(deltaUsd, m.oraclePriceE6), m.shortRwaDebt),
+      m.longRwaLent
+    )
+    if (maxRwa <= 0n) return null
+    const internalAllowed =
+      m.dexQuoteLive === 1 && oracleDexDivergenceBps(m) <= m.maxOracleDevBps
+    return {
+      isEmergency: false,
+      maxRwaToCover: maxRwa,
+      settlePxE6,
+      feeBps,
+      internalAllowed
+    }
+  }
+
+  return null
 }
 
 export function applyLongRebalance(m: MarketState): LongRebalancePlan {
@@ -765,7 +846,7 @@ export function applyOpenShort(m: MarketState, usdcMargin: bigint): { shares: bi
   if (borrowRwa > maxBorrow) throw new Error("Short borrow cap exceeded (max 50% of Long Pool RWA)")
   if (borrowUsd > m.deskUsdcReserve) throw new Error("Insufficient desk USDC liquidity")
   const shares = (usdcMargin * PRICE_SCALE) / nav
-  const newUsdyShares = usdToRwa(usdcMargin + borrowUsd, m.usdyPriceE6)
+  const newUsdyShares = usdySharesForUsdcIn(usdcMargin + borrowUsd, m.usdyPriceE6, m.usdySwapSlipBps)
 
   m.longRwaSpot -= borrowRwa
   m.longRwaLent += borrowRwa
@@ -797,20 +878,38 @@ export function applyCloseShort(m: MarketState, shares: bigint): { payoutUsd: bi
   return { payoutUsd, repaidRwa: debtToRepay }
 }
 
+/** Mirror mezz_deposit_capacity_usd in the program. All inputs are in microdollars. */
+export function mezzDepositCapacityUsd(m: MarketState): bigint {
+  const debt = rwaToUsd(m.shortRwaDebt, m.oraclePriceE6)
+  const vault = shortVaultUsd(m)
+  if (!debt || vault - debt < mezzLiabilityUsd(m)) return 0n
+  return maxBigInt(0n, (debt * m.shortTargetCrBps) / BPS_SCALE - vault)
+}
+
+export function checkMezzDeposit(m: MarketState, amount: bigint): void {
+  if (amount > mezzDepositCapacityUsd(m)) {
+    throw new Error("Deposit exceeds Leveraged Earn capacity. Check the latest available amount.")
+  }
+}
+
 export function applyDepositMezz(m: MarketState, usdcAmount: bigint): bigint {
   if (usdcAmount <= 0n) throw new Error("Amount must be positive")
   if (usdcAmount > m.maxSingleDepositUsd) throw new Error("Deposit exceeds dynamic single-tx cap")
+  checkMezzDeposit(m, usdcAmount)
   const nav = mezzNavE6(m)
-  if (nav <= 0n) throw new Error("Mezzanine NAV is zero")
+  if (nav <= 0n) throw new Error("Leveraged Earn NAV is zero")
   const shares = (usdcAmount * PRICE_SCALE) / nav
   const newUsdyShares = usdySharesForUsdcIn(usdcAmount, m.usdyPriceE6, m.usdySwapSlipBps)
-  m.shortUsdyShares += newUsdyShares
-  m.shortMezzSupply += shares
+  if (!shares || !newUsdyShares) throw new Error("Amount too small to mint Leveraged Earn")
+  const next = { ...m, shortUsdyShares: m.shortUsdyShares + newUsdyShares, shortMezzSupply: m.shortMezzSupply + shares }
+  if (mezzNavE6(next) < m.mezzIndexE6) throw new Error("Insufficient collateral after swap costs")
+  m.shortUsdyShares = next.shortUsdyShares
+  m.shortMezzSupply = next.shortMezzSupply
   return shares
 }
 
 export function applyWithdrawMezz(m: MarketState, mezzShares: bigint): bigint {
-  if (mezzShares <= 0n || mezzShares > m.shortMezzSupply) throw new Error("Invalid mezzanine share amount")
+  if (mezzShares <= 0n || mezzShares > m.shortMezzSupply) throw new Error("Invalid Leveraged Earn share amount")
   const nav = mezzNavE6(m)
   const payoutUsd = (mezzShares * nav) / PRICE_SCALE
   const sharesSpent = usdySharesForUsdcOut(payoutUsd, m.usdyPriceE6, m.usdySwapSlipBps)
@@ -824,7 +923,7 @@ export function applyWithdrawMezz(m: MarketState, mezzShares: bigint): bigint {
       // Revert state mutation if withdrawal breaks the 150% safety floor
       m.shortUsdyShares += sharesSpent
       m.shortMezzSupply += mezzShares
-      throw new Error("Cannot withdraw Mezzanine below 150% Short Pool CR safety floor")
+      throw new Error("This Leveraged Earn withdrawal would leave the short pool below 150% collateral.")
     }
   }
   return payoutUsd

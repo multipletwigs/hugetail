@@ -10,6 +10,7 @@
 // Ctrl+C stops everything this script started. A fork it started is stopped too, and its state
 // goes with it; the next run launches the markets again. For paper markets with no chain at all,
 // use `pnpm dev:paper`.
+import { marketConfigPaths } from "../apps/api/src/marketConfig.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -18,7 +19,6 @@ const root = resolve(import.meta.dirname, "..");
 const programDir = resolve(root, "apps/program");
 const FORK_RPC_URL = "http://127.0.0.1:8899";
 const FORK_WS_URL = "ws://127.0.0.1:8900";
-const DEFAULT_MARKETS = ["nvdax", "aaplx", "tslax"].map((m) => `apps/program/scripts/markets/${m}.json`);
 
 const envFile = resolve(root, ".env");
 if (existsSync(envFile)) {
@@ -30,10 +30,7 @@ if (existsSync(envFile)) {
   );
 }
 
-const markets = (process.env.MARKET_CONFIGS?.split(",") ?? DEFAULT_MARKETS)
-  .map((p) => p.trim())
-  .filter(Boolean)
-  .map((p) => resolve(root, p));
+const markets = marketConfigPaths(root);
 const keeperKey = resolve(programDir, ".keys/fork-authority.json");
 
 const step = (msg) => console.log(`\n\x1b[1m▸ ${msg}\x1b[0m`);

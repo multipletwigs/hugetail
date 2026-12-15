@@ -14,6 +14,16 @@ pub const LONG_MINT_SEED: &[u8] = b"long";
 pub const SHORT_MINT_SEED: &[u8] = b"short";
 pub const SENIOR_MINT_SEED: &[u8] = b"senior";
 pub const MEZZ_MINT_SEED: &[u8] = b"mezz";
+/// PDA seeds for physical inventory custody and atomic flash-cover vaults.
+pub const COVER_VAULTS_SEED: &[u8] = b"cover_vaults";
+pub const RWA_VAULT_SEED: &[u8] = b"rwa_vault";
+pub const USDY_VAULT_SEED: &[u8] = b"usdy_vault";
+/// Atomic flash-cover route selectors.
+pub const ROUTE_DEX_COVER: u8 = 0;
+pub const ROUTE_INTERNAL_SETTLE: u8 = 1;
+/// Solana Instructions Sysvar address for atomic begin/finalize transaction introspection.
+pub const SYSVAR_INSTRUCTIONS_ID: Address =
+    anchor_lang::address!("Sysvar1nstructions1111111111111111111111111");
 /// Tranche shares and USDC all use 6 decimals, matching `PRICE_SCALE`.
 pub const SHARE_DECIMALS: u8 = 6;
 
@@ -32,7 +42,7 @@ pub const DEFAULT_LOWER_CR_BPS: u64 = 13_500;
 pub const DEFAULT_UPPER_CR_BPS: u64 = 16_500;
 
 /// Default Short Mirror Pool bands:
-/// 175% Pool CR = 25% Mezzanine (`mUSDC`) + 50% Short Junior -> 2.0x Short Junior leverage,
+/// 175% Pool CR = 25% Leveraged Earn (`mUSDC`) + 50% Short Junior -> 2.0x Short Junior leverage,
 /// surviving up to +50% moves before Junior wipeout and +75% before Senior impairment.
 pub const DEFAULT_SHORT_TARGET_CR_BPS: u64 = 17_500;
 pub const DEFAULT_SHORT_LOWER_CR_BPS: u64 = 15_000;
@@ -44,7 +54,7 @@ pub const MIN_ADAPTIVE_SHORT_LEV_BPS: u64 = 15_000;
 pub const MAX_ADAPTIVE_SHORT_LEV_BPS: u64 = 25_000;
 /// Stage-1 Short leverage hysteresis band around target `l*`: 0.65x to 1.35x (1.30x..2.70x at l*=2.0x).
 /// 5-year real AAPL/NVDA sweep: cuts 5y slippage in half vs 0.72-1.25x, trims trades to 15/5y,
-/// improves chop returns by +9.4%, lifts mUSDC Mezz yield, and keeps $0 bad debt on +839% NVDA.
+/// improves chop returns by +9.4%, lifts Leveraged Earn yield, and keeps $0 bad debt on +839% NVDA.
 pub const SHORT_LOWER_LEV_MULT_PCT: u128 = 65;
 pub const SHORT_UPPER_LEV_MULT_PCT: u128 = 135;
 /// Volatility scaling numerator: 0.52 * 10_000 * 10_000 = 52_000_000 (26% annualized vol -> 2.00x).
@@ -60,9 +70,9 @@ pub const DEFAULT_LONG_LEVERAGE_FEE_BPS: u64 = 600;
 /// Proportional waterfall eliminates the fixed-rate break-even cliff when T-bill yields fall!
 pub const DEFAULT_CARRY_RATE_BPS: u64 = 5_000;
 
-/// Priority Mezzanine (`mUSDC`) share of realized USDY T-bill appreciation (35% = 3,500 bps).
-/// At 175% Short CR & 4.5% T-bill yield -> ~11% APR to Mezz, ~3.9% on debt to Seniors, +2.4% net carry to Short Juniors;
-/// at 2.0% T-bill yield -> ~4.9% APR to Mezz, ~1.75% to Seniors, +1.05% net carry to Short Juniors (never negative!).
+/// Priority Leveraged Earn (`mUSDC`) share of realized USDY T-bill appreciation (35% = 3,500 bps).
+/// At 175% Short CR & 4.5% T-bill yield -> ~11% APR to Leveraged Earn, ~3.9% on debt to Seniors, +2.4% net carry to Short Juniors;
+/// at 2.0% T-bill yield -> ~4.9% APR to Leveraged Earn, ~1.75% to Seniors, +1.05% net carry to Short Juniors (never negative!).
 pub const DEFAULT_MEZZ_YIELD_BPS: u64 = 3_500;
 
 /// Floor fee paid directly to Long Pool on Internal USDC Settlement (75 bps; scales up to the live DEX impact estimate).

@@ -27,7 +27,12 @@ export const PROGRAM_ID = address(
 )
 export const SYSTEM_PROGRAM = address("11111111111111111111111111111111")
 export const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+export const TOKEN_2022_PROGRAM = address("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb")
 export const ASSOCIATED_TOKEN_PROGRAM = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
+export const SYSVAR_INSTRUCTIONS = address("Sysvar1nstructions1111111111111111111111111")
+
+export const ROUTE_DEX_COVER = 0
+export const ROUTE_INTERNAL_SETTLE = 1
 
 /** Size of an SPL Token mint account. */
 export const MINT_SPACE = 82n
@@ -91,13 +96,30 @@ export async function marketAddresses(market: Address): Promise<MarketAddresses>
   return { market, usdcVault, mints: { long, short, senior, mezz } }
 }
 
+export interface CoverVaultAddresses {
+  coverVaults: Address
+  rwaVault: Address
+  usdyVault: Address
+}
+
+/** PDA addresses for physical RWA + USDY custody and atomic flash-cover rebalancing. */
+export async function coverVaultAddresses(market: Address): Promise<CoverVaultAddresses> {
+  const of = (seed: string) => pda([text.encode(seed), addressEncoder.encode(market)])
+  const [coverVaults, rwaVault, usdyVault] = await Promise.all([
+    of("cover_vaults"),
+    of("rwa_vault"),
+    of("usdy_vault")
+  ])
+  return { coverVaults, rwaVault, usdyVault }
+}
+
 /** The associated token account of `owner` for `mint`. */
-export async function ataOf(owner: Address, mint: Address): Promise<Address> {
+export async function ataOf(owner: Address, mint: Address, tokenProgram: Address = TOKEN_PROGRAM): Promise<Address> {
   const [ata] = await getProgramDerivedAddress({
     programAddress: ASSOCIATED_TOKEN_PROGRAM,
     seeds: [
       addressEncoder.encode(owner),
-      addressEncoder.encode(TOKEN_PROGRAM),
+      addressEncoder.encode(tokenProgram),
       addressEncoder.encode(mint)
     ]
   })
@@ -273,6 +295,95 @@ export function tradeIx(t: TradeIxInput): Instruction {
   }
 }
 
+export function initCoverVaultsIx(input: {
+  authority: TransactionSigner
+  market: Address
+  rwaMint: Address
+  usdyMint: Address
+  vaults: CoverVaultAddresses
+  rwaTokenProgram?: Address
+}): Instruction {
+  return {
+    programAddress: PROGRAM_ID,
+    accounts: [
+      signerMeta(input.authority, true),
+      readonly(input.market),
+      readonly(input.rwaMint),
+      readonly(input.usdyMint),
+      writable(input.vaults.coverVaults),
+      writable(input.vaults.rwaVault),
+      writable(input.vaults.usdyVault),
+      readonly(input.rwaTokenProgram ?? TOKEN_2022_PROGRAM),
+      readonly(TOKEN_PROGRAM),
+      readonly(SYSTEM_PROGRAM)
+    ],
+    data: discriminator("init_cover_vaults")
+  }
+}
+
+const beginShortCoverEncoder = ixEncoder(
+  "begin_short_cover",
+  getStructEncoder([
+    ["proposedRwa", u64],
+    ["maxUsdySpend", u64],
+    ["minOut", u64],
+    ["routeKind", u8]
+  ])
+)
+
+export function beginShortCoverIx(input: {
+  keeper: TransactionSigner
+  market: Address
+  vaults: CoverVaultAddresses
+  usdcVault: Address
+  keeperUsdy: Address
+  proposedRwa: bigint
+  maxUsdySpend: bigint
+  minOut: bigint
+  routeKind: number
+}): Instruction {
+  return {
+    programAddress: PROGRAM_ID,
+    accounts: [
+      signerMeta(input.keeper, false),
+      readonly(input.market),
+      writable(input.vaults.coverVaults),
+      readonly(input.vaults.rwaVault),
+      writable(input.vaults.usdyVault),
+      readonly(input.usdcVault),
+      writable(input.keeperUsdy),
+      readonly(SYSVAR_INSTRUCTIONS),
+      readonly(TOKEN_PROGRAM)
+    ],
+    data: beginShortCoverEncoder.encode({
+      proposedRwa: input.proposedRwa,
+      maxUsdySpend: input.maxUsdySpend,
+      minOut: input.minOut,
+      routeKind: input.routeKind
+    })
+  }
+}
+
+export function finalizeShortCoverIx(input: {
+  keeper: TransactionSigner
+  market: Address
+  vaults: CoverVaultAddresses
+  usdcVault: Address
+}): Instruction {
+  return {
+    programAddress: PROGRAM_ID,
+    accounts: [
+      signerMeta(input.keeper, false),
+      writable(input.market),
+      writable(input.vaults.coverVaults),
+      readonly(input.vaults.rwaVault),
+      readonly(input.vaults.usdyVault),
+      readonly(input.usdcVault)
+    ],
+    data: discriminator("finalize_short_cover")
+  }
+}
+
 // ---------------------------------------------------------------------------
 // System and SPL Token
 // ---------------------------------------------------------------------------
@@ -337,6 +448,19 @@ export function mintToIx(
       ["instruction", u8],
       ["amount", u64]
     ]).encode({ instruction: 7, amount })
+  }
+}
+
+/** TransferChecked for the demo's Token-2022 xStocks. */
+export function transferStockIx(
+  source: Address, mint: Address, destination: Address, owner: TransactionSigner,
+  amount: bigint, decimals: number
+): Instruction {
+  return {
+    programAddress: TOKEN_2022_PROGRAM,
+    accounts: [writable(source), readonly(mint), writable(destination), signerMeta(owner, false)],
+    data: getStructEncoder([["instruction", u8], ["amount", u64], ["decimals", u8]])
+      .encode({ instruction: 12, amount, decimals })
   }
 }
 

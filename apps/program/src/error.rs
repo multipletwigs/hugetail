@@ -42,4 +42,10 @@ pub enum ErrorCode {
     SlippageExceeded,
     #[msg("Account is not this program's ProgramData")]
     InvalidProgramData,
+    #[msg("Atomic cover begin must be paired with finalize_short_cover in the same transaction")]
+    MissingFinalizeCover,
+    #[msg("An atomic short cover is already in flight for this market")]
+    CoverAlreadyInFlight,
+    #[msg("Deposit exceeds the remaining Leveraged Earn capacity for this market")]
+    EarnCapacityExceeded,
 }

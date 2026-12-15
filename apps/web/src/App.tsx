@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   placeTrade,
   resetAccount,
@@ -18,6 +18,7 @@ import {
   usd,
 } from "./format";
 import { useDaySeries, useNow, useTheme } from "./hooks";
+import { YieldBreakdown } from "./YieldBreakdown";
 import { OrderTicket } from "./OrderTicket";
 import {
   AccountPanel,
@@ -27,10 +28,11 @@ import {
   RiskPanel,
 } from "./panels";
 import { PriceChart } from "./PriceChart";
-import { displayPrice, type TradingAccount } from "./trading";
+import { displayPrice, trancheInfo, type TradingAccount } from "./trading";
 import { Logo, Sparkline, Tag, Ticking } from "./ui";
 import { useWalletAccount } from "./useWalletAccount";
 import { WalletButton } from "./WalletButton";
+import { DemoStart, FaucetButton } from "./WalletFunding";
 
 /** Change over the day: the live price against the first point of the 24h series. */
 function dayChange(m: Market, series: number[] | undefined) {
@@ -73,52 +75,40 @@ function Clock() {
   );
 }
 
-/** Sends the connected wallet test USDC. */
-function FaucetButton({
-  amountUsd,
-  onRequest,
-}: {
-  amountUsd: number;
-  onRequest: () => Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <button
-      type="button"
-      disabled={busy}
-      title={error ?? `Send ${usd(amountUsd, 0)} of test USDC to your wallet`}
-      onClick={() => {
-        setBusy(true);
-        setError(null);
-        onRequest()
-          .catch((err: unknown) =>
-            setError(err instanceof Error ? err.message : "Faucet failed")
-          )
-          .finally(() => setBusy(false));
-      }}
-      className={`text-[11px] disabled:opacity-50 ${error ? "text-down" : "text-info hover:underline"}`}
-    >
-      {busy
-        ? "Sending…"
-        : error
-          ? "Faucet failed · retry"
-          : `+${usd(amountUsd, 0)} USDC`}
-    </button>
-  );
+function tabFromHash() {
+  if (window.location.hash === "#yield") return "yield";
+  if (window.location.hash === "#keeper") return "activity";
+  return "positions";
 }
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [live, setLive] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const activeMarket = useRef<HTMLButtonElement>(null);
   const [tranche, setTranche] = useState<Tranche>("long");
-  const [tab, setTab] = useState<"positions" | "activity">("positions");
+  const [tab, setTab] = useState<"positions" | "activity" | "yield">(
+    tabFromHash
+  );
+  const [scenario, setScenario] = useState<number | null>(null);
   const [showYield, setShowYield] = useState(false);
   const [theme, toggleTheme] = useTheme();
 
+  useEffect(() => {
+    const onHash = () => setTab(tabFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    // Selecting a market from the picker or the positions table can put it off screen.
+    if (selected)
+      activeMarket.current?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+      });
+  }, [selected]);
   useEffect(() => subscribeState(setState, setLive), []);
-  const wallet = useWalletAccount(state?.chain != null);
+  const wallet = useWalletAccount(state?.chain ?? null);
   const daySeries = useDaySeries(state?.markets.map((m) => m.id) ?? []);
 
   if (!state) {
@@ -127,7 +117,9 @@ export default function App() {
         <div className="flex flex-col items-center gap-3">
           <Logo />
           <span className="label">
-            {live ? "Loading markets…" : "Connecting to the Hugetail API…"}
+            {import.meta.env.VITE_SURFPOOL === "1"
+              ? "Starting Surfpool · the first visit can take a minute…"
+              : live ? "Loading markets…" : "Connecting to the Hugetail API…"}
           </span>
         </div>
       </div>
@@ -135,6 +127,7 @@ export default function App() {
   }
 
   const { markets, account, chain } = state;
+  const usdyRate = scenario ?? state.usdyYield?.apyPct ?? null;
   const market = markets.find((m) => m.id === selected) ?? markets[0];
   if (!market) {
     return (
@@ -145,7 +138,13 @@ export default function App() {
   }
 
   // On a live cluster trades settle from the connected wallet; otherwise from the paper account.
-  const walletPositions = wallet.balances?.positions ?? [];
+  // Refresh marks with the price stream, independently of the slower wallet poll.
+  const walletPositions = (wallet.balances?.positions ?? []).map((p) => {
+    const current = markets.find((m) => m.id === p.market);
+    return current
+      ? { ...p, valueUsd: p.shares * trancheInfo(current, p.tranche).nav }
+      : p;
+  });
   const explorerUrl = (signature: string) =>
     !chain
       ? null
@@ -159,26 +158,27 @@ export default function App() {
         kind: "wallet",
         cashUsd: wallet.balances?.usdc ?? 0,
         cashLabel: "Test USDC",
-        held: (marketId, t) =>
-          walletPositions.find((p) => p.market === marketId && p.tranche === t)
-            ?.shares ?? 0,
+        position: (marketId, t) =>
+          walletPositions.find((p) => p.market === marketId && p.tranche === t),
         trade: wallet.swap,
         blockedFor: (marketId) =>
           !wallet.address
             ? "Connect a wallet to trade"
-            : !markets.find((m) => m.id === marketId)?.walletTrading
-              ? "Market not live on-chain"
-              : null,
+            : !wallet.balances
+              ? "Checking wallet…"
+              : !markets.find((m) => m.id === marketId)?.walletTrading
+                ? "Market not live on-chain"
+                : null,
         explorerUrl,
       }
     : {
         kind: "paper",
         cashUsd: account.cashUsd,
         cashLabel: "Cash",
-        held: (marketId, t) =>
+        position: (marketId, t) =>
           account.positions.find(
             (p) => p.market === marketId && p.tranche === t
-          )?.shares ?? 0,
+          ),
         trade: async (marketId, t, side, amount) => {
           setState(await placeTrade(marketId, t, side, amount));
         },
@@ -216,7 +216,7 @@ export default function App() {
         <div className="flex items-center gap-3">
           <Logo />
           <span className="hidden text-[11px] text-muted sm:inline">
-            RWA mirror markets
+            {chain?.cluster === "surfpool" ? "Shared demo · balances reset on restart" : "RWA mirror markets"}
           </span>
           <Tag
             className={
@@ -227,6 +227,9 @@ export default function App() {
           >
             {chain ? chain.cluster : "Paper"}
           </Tag>
+          {chain?.cluster === "surfpool" && (
+            <a href="https://hugetail.vercel.app/app" className="text-xs text-info hover:underline">Devnet ↗</a>
+          )}
         </div>
         <div className="flex items-center gap-5">
           <div className="num hidden items-center gap-5 text-xs md:flex">
@@ -297,52 +300,85 @@ export default function App() {
               </svg>
             )}
           </button>
-          <WalletButton />
+          {chain && (
+            <WalletButton
+              account={wallet}
+              cluster={chain.cluster}
+              faucetUsd={chain.faucetUsd}
+            />
+          )}
         </div>
       </header>
 
       {/* Market strip */}
-      <nav
-        aria-label="Markets"
-        className="flex h-12 shrink-0 overflow-x-auto border-b bg-bg"
-      >
-        {markets.map((m) => {
-          const s = daySeries[m.id];
-          const ch = dayChange(m, s);
-          const active = m.id === market.id;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setSelected(m.id)}
-              className={`flex shrink-0 items-center gap-3 border-r border-b-2 px-4 text-left transition-colors ${
-                active
-                  ? "border-b-accent bg-panel"
-                  : "border-b-transparent hover:bg-panel/60"
-              }`}
-            >
-              <span className="flex flex-col">
-                <span className="text-[13px] font-semibold">{m.symbol}</span>
-                <span className="text-[10.5px] text-muted">{m.name}</span>
-              </span>
-              <span className="flex flex-col items-end">
-                <Ticking value={displayPrice(m)} className="text-[13px]">
-                  {price(displayPrice(m))}
-                </Ticking>
-                <span
-                  className={`num text-[10.5px] ${ch === null ? "text-muted" : tone(ch)}`}
-                >
-                  {ch === null ? "—" : signedPct(ch)}
+      <nav aria-label="Markets" className="flex h-12 shrink-0 border-b bg-bg">
+        <label className="relative flex shrink-0 items-center gap-2 border-r bg-panel px-3 text-xs font-medium hover:bg-hover focus-within:ring-2 focus-within:ring-inset focus-within:ring-info">
+          Markets
+          <span className="num text-[11px] text-muted">{markets.length}</span>
+          <svg
+            aria-hidden
+            width="10"
+            height="6"
+            viewBox="0 0 10 6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+          >
+            <path d="m1 1 4 4 4-4" />
+          </svg>
+          <select
+            aria-label="Choose market"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            value={market.id}
+            onChange={(event) => setSelected(event.target.value)}
+          >
+            {markets.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.symbol} · {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex min-w-0 flex-1 overflow-x-auto">
+          {markets.map((m) => {
+            const s = daySeries[m.id];
+            const ch = dayChange(m, s);
+            const active = m.id === market.id;
+            return (
+              <button
+                key={m.id}
+                ref={active ? activeMarket : undefined}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelected(m.id)}
+                className={`flex shrink-0 items-center gap-3 border-r border-b-2 px-4 text-left transition-colors ${
+                  active
+                    ? "border-b-accent bg-panel"
+                    : "border-b-transparent hover:bg-panel/60"
+                }`}
+              >
+                <span className="flex flex-col">
+                  <span className="text-[13px] font-semibold">{m.symbol}</span>
+                  <span className="text-[10.5px] text-muted">{m.name}</span>
                 </span>
-              </span>
-              <Sparkline
-                points={s ? [...s, displayPrice(m)] : []}
-                up={(ch ?? 0) >= 0}
-              />
-            </button>
-          );
-        })}
+                <span className="flex flex-col items-end">
+                  <Ticking value={displayPrice(m)} className="text-[13px]">
+                    {price(displayPrice(m))}
+                  </Ticking>
+                  <span
+                    className={`num text-[10.5px] ${ch === null ? "text-muted" : tone(ch)}`}
+                  >
+                    {ch === null ? "—" : signedPct(ch)}
+                  </span>
+                </span>
+                <Sparkline
+                  points={s ? [...s, displayPrice(m)] : []}
+                  up={(ch ?? 0) >= 0}
+                />
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {/* Workspace */}
@@ -354,7 +390,7 @@ export default function App() {
             market={market}
             tranche={tranche}
             onSelect={setTranche}
-            held={(t) => trading.held(market.id, t)}
+            held={(t) => trading.position(market.id, t)?.shares ?? 0}
           />
           <RiskPanel key={`risk:${market.id}`} market={market} />
         </div>
@@ -411,13 +447,17 @@ export default function App() {
             <PriceChart marketId={market.id} tick={market.tick} theme={theme} />
           </section>
 
-          <section className="flex h-[15rem] shrink-0 flex-col bg-panel lg:h-auto lg:min-h-[8rem] lg:shrink lg:basis-[14rem] lg:grow-0">
-            <div className="flex h-8 shrink-0 items-center justify-between border-b pr-3">
-              <div className="flex h-full" role="tablist" aria-label="Blotter">
+          <section
+            id="yield"
+            className="flex h-[15rem] shrink-0 flex-col bg-panel lg:h-auto lg:min-h-[8rem] lg:shrink lg:basis-[14rem] lg:grow-0"
+          >
+            <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between border-b">
+              <div className="flex h-8" role="tablist" aria-label="Blotter">
                 {(
                   [
                     ["positions", `Positions (${positionCount})`],
-                    ["activity", `${market.symbol} keeper log`],
+                    ["yield", "Yield"],
+                    ["activity", "Keeper log"],
                   ] as const
                 ).map(([id, label]) => (
                   <button
@@ -425,8 +465,15 @@ export default function App() {
                     type="button"
                     role="tab"
                     aria-selected={tab === id}
-                    onClick={() => setTab(id)}
-                    className={`label h-full border-r border-b-2 px-3 transition-colors ${
+                    onClick={() => {
+                      setTab(id);
+                      window.history.replaceState(
+                        null,
+                        "",
+                        id === "activity" ? "#keeper" : "#" + id
+                      );
+                    }}
+                    className={`label h-full border-r border-b-2 px-2 sm:px-3 transition-colors ${
                       tab === id
                         ? "border-b-accent text-fg"
                         : "border-b-transparent hover:text-dim"
@@ -437,7 +484,7 @@ export default function App() {
                 ))}
               </div>
               {tab === "activity" && (
-                <label className="flex items-center gap-1.5 text-[11px] text-muted">
+                <label className="flex items-center gap-1.5 px-3 py-1 text-[11px] text-muted">
                   <input
                     type="checkbox"
                     checked={showYield}
@@ -451,9 +498,7 @@ export default function App() {
             <div className="min-h-0 flex-1 overflow-auto">
               {tab === "positions" ? (
                 <PositionsTable
-                  account={account}
-                  wallet={wallet.balances}
-                  mode={chain ? "wallet" : "paper"}
+                  rows={chain ? walletPositions : account.positions}
                   trading={trading}
                   onSelect={(marketId, t) => {
                     setSelected(marketId);
@@ -462,16 +507,29 @@ export default function App() {
                   empty={
                     chain
                       ? !wallet.address
-                        ? "Connect a wallet to see its positions."
+                        ? wallet.startDemo
+                          ? chain?.cluster === "surfpool" ? "Use the demo wallet to get started." : "Use the demo wallet or connect a browser wallet to get started."
+                          : "Connect a wallet to see its positions."
                         : !wallet.balances
                           ? "Loading your wallet…"
-                          : "No positions. Get test USDC from the wallet panel, then place an order."
+                          : wallet.balances.usdc > 0
+                            ? "Place your first order to see your positions here."
+                            : "Get test USDC to place your first order."
                       : `No open positions. You start with ${usd(account.startingUsd, 0)} of paper cash.`
                   }
                 />
+              ) : tab === "yield" ? (
+                <YieldBreakdown
+                  market={market}
+                  rate={usdyRate}
+                  onRate={setScenario}
+                  scenario={scenario !== null}
+                  quote={state.usdyYield}
+                />
               ) : (
                 <ActivityLog
-                  events={market.events}
+                  key={market.id}
+                  market={market}
                   showYield={showYield}
                   explorerUrl={explorerUrl}
                 />
@@ -483,28 +541,62 @@ export default function App() {
         {/* Right: order ticket and account */}
         <div className="order-2 flex flex-col gap-px lg:order-none lg:min-h-0 lg:overflow-y-auto">
           <OrderTicket
-            key={market.id}
+            key={market.id + ":" + (wallet.address ?? "")}
+            setup={
+              chain && wallet.startDemo ? (
+                <DemoStart wallet={wallet} amount={chain.faucetUsd} />
+              ) : null
+            }
+            funding={
+              chain && wallet.balances ? (
+                <FaucetButton
+                  primary
+                  wallet={wallet}
+                  amount={chain.faucetUsd}
+                />
+              ) : null
+            }
+            usdyRate={usdyRate}
+            scenario={scenario !== null}
+            sol={wallet.balances?.sol}
             market={market}
             tranche={tranche}
             onTranche={setTranche}
             trading={trading}
           />
-          <AccountPanel
-            mode={chain ? "wallet" : "paper"}
-            account={account}
-            wallet={wallet.balances}
-            walletConnected={wallet.address !== null}
-            walletValueUsd={walletValueUsd}
-            onReset={onReset}
-            faucet={
-              chain && wallet.address ? (
-                <FaucetButton
-                  amountUsd={chain.faucetUsd}
-                  onRequest={wallet.faucet}
-                />
-              ) : undefined
-            }
-          />
+          {wallet.address && wallet.loadFailed && (
+            <p role="alert" className="bg-panel px-3 py-2 text-xs text-down">
+              Couldn’t update balances.{" "}
+              <button
+                type="button"
+                className="underline"
+                onClick={wallet.refresh}
+              >
+                Retry
+              </button>
+            </p>
+          )}
+          {wallet.address && wallet.error && (
+            <p role="alert" className="bg-panel px-3 py-2 text-xs text-down">
+              {wallet.error}
+            </p>
+          )}
+          {(!chain || !wallet.startDemo) && (
+            <AccountPanel
+              demo={wallet.demo}
+              mode={chain ? "wallet" : "paper"}
+              account={account}
+              wallet={wallet.balances}
+              walletConnected={wallet.address !== null}
+              walletValueUsd={walletValueUsd}
+              onReset={onReset}
+              faucet={
+                chain && wallet.address ? (
+                  <FaucetButton amount={chain.faucetUsd} wallet={wallet} />
+                ) : undefined
+              }
+            />
+          )}
           <div className="flex-1 bg-panel" />
         </div>
       </main>

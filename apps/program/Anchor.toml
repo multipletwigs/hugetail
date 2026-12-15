@@ -10,6 +10,9 @@ skip-lint = false
 [programs.localnet]
 hugetail = "huge49Pf3QDGoAtrGmhJzonx1UFggq6JTjMbgCFx4NH"
 
+[programs.devnet]
+hugetail = "EU3PMsPthMybn8zjZQh9CwsyK9GapPLcj6J1JfvSwebz"
+
 [provider]
 cluster = "localnet"
 wallet = "~/.config/solana/id.json"

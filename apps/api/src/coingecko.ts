@@ -22,7 +22,12 @@ export interface LiveMarketFeeds {
   oracleVsDexSpreadBps: number
   dynamicCaps: DynamicLiquidityCaps
   source: "coingecko-pro" | "coingecko-public" | "cached-live"
+  /** Time this poll assembled the snapshot, including cached values. */
   fetchedAt: number
+  /** Time of the last successful spot fetch in ms. Cache hits and failures keep this unchanged. */
+  observedAt: number
+  /** Time the live DEX quote was fetched in ms, or 0 once expired. */
+  dexObservedAt: number
 }
 
 /**
@@ -318,7 +323,9 @@ export class FeedSource {
         dynamicCaps: computeDynamicCapsFromDepth(impact1kBps, impact50kBps),
         source:
           spotResult.status === "rejected" ? "cached-live" : spot.isPro ? "coingecko-pro" : "coingecko-public",
-        fetchedAt: now
+        fetchedAt: now,
+        observedAt: this.spot.fetchedAt,
+        dexObservedAt: live?.fetchedAt ?? 0
       })
     }
     return feeds

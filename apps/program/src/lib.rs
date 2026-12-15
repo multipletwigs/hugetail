@@ -8,7 +8,10 @@ use anchor_lang::prelude::*;
 
 pub use instructions::*;
 
+#[cfg(not(feature = "devnet"))]
 declare_id!("huge49Pf3QDGoAtrGmhJzonx1UFggq6JTjMbgCFx4NH");
+#[cfg(feature = "devnet")]
+declare_id!("EU3PMsPthMybn8zjZQh9CwsyK9GapPLcj6J1JfvSwebz");
 
 #[program]
 pub mod hugetail {
@@ -104,7 +107,7 @@ pub mod hugetail {
         trade::enable_trading(ctx)
     }
 
-    /// Pay USDC, receive tranche shares (0 long, 1 short, 2 senior, 3 mezzanine).
+    /// Pay USDC, receive tranche shares (0 long, 1 short, 2 senior, 3 Leveraged Earn).
     pub fn buy(
         ctx: &mut Context<Trade>,
         tranche: u8,
@@ -137,5 +140,27 @@ pub mod hugetail {
 
     pub fn accrue_carry(ctx: &mut Context<RebalanceMarket>) -> Result<()> {
         rebalance::accrue_carry(ctx)
+    }
+
+    /// Creates PDA-owned physical RWA & USDY vaults for atomic flash-cover rebalancing.
+    pub fn init_cover_vaults(ctx: &mut Context<InitCoverVaults>) -> Result<()> {
+        flash_cover::handle_init_cover_vaults(ctx)
+    }
+
+    /// Atomic flash-cover step 1: verifies current trigger, checks paired finalize via
+    /// Instructions Sysvar, snapshots vault balances, and releases up to `max_usdy_spend`.
+    pub fn begin_short_cover(
+        ctx: &mut Context<BeginShortCover>,
+        proposed_rwa: u64,
+        max_usdy_spend: u64,
+        min_out: u64,
+        route_kind: u8,
+    ) -> Result<()> {
+        flash_cover::handle_begin_short_cover(ctx, proposed_rwa, max_usdy_spend, min_out, route_kind)
+    }
+
+    /// Atomic flash-cover step 2: settles debt and collateral strictly from actual vault deltas.
+    pub fn finalize_short_cover(ctx: &mut Context<FinalizeShortCover>) -> Result<()> {
+        flash_cover::handle_finalize_short_cover(ctx)
     }
 }

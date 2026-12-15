@@ -7,9 +7,14 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "dev:paper": "MARKET_CONFIGS=${MARKET_CONFIGS:-apps/program/scripts/markets/nvdax.json,apps/program/scripts/markets/aaplx.json,apps/program/scripts/markets/tslax.json} pnpm -r --parallel --stream dev",
+    "dev:paper": "pnpm -r --parallel --stream dev",
     "build": "pnpm -r build",
+    "build:devnet": "pnpm --filter @hugetail/web build && node scripts/build-devnet.mjs",
+    "build:railway": "pnpm --filter @hugetail/program build && node scripts/build-railway.mjs",
     "test": "pnpm -r test",
+    "sim:settlement": "pnpm --filter @hugetail/program build && node apps/program/scripts/stress-settlement.mjs",
+    "test:cover": "pnpm --filter @hugetail/program build && node apps/program/scripts/test-cover-executor.mjs",
+    "sim:keeper": "pnpm --filter @hugetail/program build && node apps/program/scripts/keeper-experiment.mjs",
     "typecheck": "pnpm -r typecheck",
     "fork": "pnpm --filter @hugetail/program fork"
   }

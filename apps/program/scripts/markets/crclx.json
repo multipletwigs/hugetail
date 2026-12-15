@@ -1,0 +1,39 @@
+{
+  "symbol": "CRCLx",
+  "name": "Circle xStock",
+  "coingeckoId": "circle-xstock",
+  "dex": {
+    "mint": "XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1",
+    "decimals": 8
+  },
+  "depth": {
+    "impact1kBps": 22,
+    "impact50kBps": 90,
+    "reserveUsd": 2387963,
+    "measuredAt": "2026-12-15"
+  },
+  "tokens": {
+    "rwa": {
+      "symbol": "fCRCL",
+      "name": "Fake Circle xStock"
+    },
+    "long": {
+      "symbol": "xCRCL-L",
+      "name": "Hugetail Long CRCL"
+    },
+    "short": {
+      "symbol": "xCRCL-S",
+      "name": "Hugetail Short CRCL"
+    }
+  },
+  "seed": {
+    "longRwa": 500,
+    "shortBorrowRwa": 150,
+    "deskRwaReserve": 2500,
+    "deskUsdcReserve": 500000,
+    "ewmaVarE12": 1804325339,
+    "dexImpactBps": 90,
+    "fakeRwaSupply": 5000,
+    "fakeUsdcSupply": 500000
+  }
+}

@@ -1,0 +1,9 @@
+*
+!public
+!public/**
+!gateway.mjs
+!server.mjs
+!package.json
+!package-lock.json
+!hugetail.so
+!fork-markets.json

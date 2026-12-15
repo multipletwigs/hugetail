@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { basename, isAbsolute, resolve } from "node:path"
+import { basename, resolve } from "node:path"
 
 export interface TokenLabel {
   symbol: string
@@ -55,25 +55,26 @@ function label(path: string, field: string, v: unknown): TokenLabel {
   }
 }
 
-/**
- * Loads every market definition listed in `MARKET_CONFIGS` (comma-separated JSON files; relative
- * paths resolve against the repository root).
- */
+// One ordered list for the terminal, paper mode and the Surfpool launch scripts.
+const DEMO_MARKETS = ["nvdax", "aaplx", "tslax", "spyx", "qqqx", "googlx", "metax", "crclx"]
+
+export function marketConfigPaths(repoRoot: string): string[] {
+  const raw = process.env.MARKET_CONFIGS ?? process.env.MARKET_CONFIG
+  const files = raw === undefined
+    ? DEMO_MARKETS.map((id) => `apps/program/scripts/markets/${id}.json`)
+    : raw.split(",").map((entry) => entry.trim()).filter(Boolean)
+  if (!files.length) throw new Error("MARKET_CONFIGS must list at least one market")
+  return files.map((file) => resolve(repoRoot, file))
+}
+
 export function loadMarketConfigs(repoRoot: string): MarketConfig[] {
-  const raw = (process.env.MARKET_CONFIGS ?? process.env.MARKET_CONFIG ?? "").trim()
-  if (!raw) {
-    throw new Error(
-      "MARKET_CONFIGS is not set. List one or more market config JSON files, e.g. apps/program/scripts/markets/<name>.json"
-    )
-  }
-  const configs = raw
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
-    .map((entry) => loadMarketConfig(isAbsolute(entry) ? entry : resolve(repoRoot, entry)))
+  const configs = marketConfigPaths(repoRoot).map(loadMarketConfig)
   const ids = new Set(configs.map((c) => c.id))
   if (ids.size !== configs.length) {
     throw new Error("MARKET_CONFIGS lists two files with the same name")
+  }
+  if (new Set(configs.map((c) => c.dex.mint)).size !== configs.length) {
+    throw new Error("MARKET_CONFIGS lists the same underlying mint twice")
   }
   return configs
 }

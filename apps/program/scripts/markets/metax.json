@@ -1,0 +1,39 @@
+{
+  "symbol": "METAx",
+  "name": "Meta xStock",
+  "coingeckoId": "meta-xstock",
+  "dex": {
+    "mint": "Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu",
+    "decimals": 8
+  },
+  "depth": {
+    "impact1kBps": 5,
+    "impact50kBps": 128,
+    "reserveUsd": 761575,
+    "measuredAt": "2026-12-15"
+  },
+  "tokens": {
+    "rwa": {
+      "symbol": "fMETA",
+      "name": "Fake Meta xStock"
+    },
+    "long": {
+      "symbol": "xMETA-L",
+      "name": "Hugetail Long META"
+    },
+    "short": {
+      "symbol": "xMETA-S",
+      "name": "Hugetail Short META"
+    }
+  },
+  "seed": {
+    "longRwa": 60,
+    "shortBorrowRwa": 18,
+    "deskRwaReserve": 300,
+    "deskUsdcReserve": 500000,
+    "ewmaVarE12": 669439789,
+    "dexImpactBps": 128,
+    "fakeRwaSupply": 600,
+    "fakeUsdcSupply": 500000
+  }
+}

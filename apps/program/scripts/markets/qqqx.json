@@ -1,0 +1,39 @@
+{
+  "symbol": "QQQx",
+  "name": "Nasdaq xStock",
+  "coingeckoId": "nasdaq-xstock",
+  "dex": {
+    "mint": "Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ",
+    "decimals": 8
+  },
+  "depth": {
+    "impact1kBps": 23,
+    "impact50kBps": 59,
+    "reserveUsd": 1788986,
+    "measuredAt": "2026-12-15"
+  },
+  "tokens": {
+    "rwa": {
+      "symbol": "fQQQ",
+      "name": "Fake Nasdaq xStock"
+    },
+    "long": {
+      "symbol": "xQQQ-L",
+      "name": "Hugetail Long QQQ"
+    },
+    "short": {
+      "symbol": "xQQQ-S",
+      "name": "Hugetail Short QQQ"
+    }
+  },
+  "seed": {
+    "longRwa": 60,
+    "shortBorrowRwa": 18,
+    "deskRwaReserve": 300,
+    "deskUsdcReserve": 500000,
+    "ewmaVarE12": 308810887,
+    "dexImpactBps": 59,
+    "fakeRwaSupply": 600,
+    "fakeUsdcSupply": 500000
+  }
+}

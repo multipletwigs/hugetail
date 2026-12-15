@@ -108,7 +108,7 @@ pub fn short_vault_usd(market: &Market) -> Result<u64> {
     usdy_shares_to_usd(market.short_usdy_shares, market.usdy_price_e6)
 }
 
-/// Effective Mezzanine NAV per share: `min(mezz_index_e6, available_short_equity / short_mezz_supply)`.
+/// Effective Leveraged Earn NAV per share: `min(mezz_index_e6, available_short_equity / short_mezz_supply)`.
 pub fn mezz_nav_e6(market: &Market) -> Result<u64> {
     if market.short_mezz_supply == 0 {
         return Ok(market.mezz_index_e6.max(PRICE_SCALE));
@@ -149,7 +149,7 @@ pub fn senior_nav_e6(market: &Market) -> Result<u64> {
     Ok(market.senior_index_e6.min(tvl_per_share))
 }
 
-/// Total Mezzanine `mUSDC` priority claim in USD (grows at 10% APR via `mezz_index_e6`).
+/// Total Leveraged Earn (`mUSDC`) claim in USD, including accrued yield.
 pub fn mezz_liability_usd(market: &Market) -> Result<u64> {
     rwa_to_usd(market.short_mezz_supply, market.mezz_index_e6)
 }
@@ -276,6 +276,20 @@ pub fn short_cr_bps(market: &Market) -> Result<u64> {
         .ok_or(ErrorCode::MathOverflow)?
         / (debt_usd as u128);
     Ok(u64::try_from(bps).unwrap_or(u64::MAX))
+}
+
+/// Gross USDC still needed to reach the short collateral target. Count the
+/// entire vault, including existing Earn capital. Do not sell new protection
+/// against losses already borne by outstanding mUSDC.
+pub fn mezz_deposit_capacity_usd(market: &Market) -> Result<u64> {
+    let debt = rwa_to_usd(market.short_rwa_debt, market.oracle_price_e6)?;
+    let vault = short_vault_usd(market)?;
+    if debt == 0 || vault < debt || vault - debt < mezz_liability_usd(market)? {
+        return Ok(0);
+    }
+    let target = (debt as u128 * market.short_target_cr_bps as u128) / BPS_SCALE as u128;
+    let room = target.saturating_sub(vault as u128);
+    u64::try_from(room).map_err(|_| ErrorCode::MathOverflow.into())
 }
 
 pub fn short_junior_equity_usd(market: &Market) -> Result<u64> {
@@ -506,7 +520,7 @@ pub fn compute_short_rebalance(market: &Market, prefer_internal: bool) -> Result
     let jr_eq = short_junior_equity_usd(market)?;
     let jr_lev = short_junior_leverage_bps(market)?;
 
-    // STAGE 2: HARD MEZZANINE CIRCUIT BREAKER (Pool CR < 130% or Junior <= 3% left)
+    // STAGE 2: HARD LEVERAGED EARN CIRCUIT BREAKER (Pool CR < 130% or Junior <= 3% left)
     // NEVER switches itself off on oracle-vs-DEX divergence: prefers DEX if shallow impact & liquid,
     // otherwise executes conservative emergency Internal Settlement at max(oracle, dex) + impact fee!
     let jr_exhausted = market.short_mezz_supply > 0
@@ -582,7 +596,10 @@ pub fn compute_short_rebalance(market: &Market, prefer_internal: bool) -> Result
                 / (BPS_SCALE as u128),
         )
         .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
-        let delta_usd = target_debt_usd.saturating_sub(debt_usd);
+        // A lower cap or a higher oracle price can leave no room to borrow.
+        let delta_usd = target_debt_usd
+            .min(market.max_short_debt_usd)
+            .saturating_sub(debt_usd);
         if delta_usd == 0 {
             return Ok(ShortRebalanceAction::None);
         }
@@ -607,6 +624,102 @@ pub fn compute_short_rebalance(market: &Market, prefer_internal: bool) -> Result
     Ok(ShortRebalanceAction::None)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShortCoverTrigger {
+    pub is_emergency: bool,
+    pub max_rwa_to_cover: u64,
+    pub settle_px_e6: u64,
+    pub fee_bps: u64,
+    pub internal_allowed: bool,
+}
+
+/// Evaluates whether the Short Mirror Pool currently breaches its Stage-2 Circuit Breaker or
+/// Stage-1 upper EWMA leverage band, returning the maximum RWA debt reduction permitted against
+/// current on-chain state. Returns `None` when inside the neutral band (including after a
+/// competing keeper's cover has already restored leverage).
+pub fn compute_short_cover_trigger(market: &Market) -> Result<Option<ShortCoverTrigger>> {
+    if market.short_rwa_debt == 0 || market.long_rwa_lent == 0 {
+        return Ok(None);
+    }
+    let pool_cr = short_cr_bps(market)?;
+    let vault_usd = short_vault_usd(market)?;
+    let debt_usd = rwa_to_usd(market.short_rwa_debt, market.oracle_price_e6)?;
+    let jr_eq = short_junior_equity_usd(market)?;
+    let jr_lev = short_junior_leverage_bps(market)?;
+
+    let settle_px_e6 = if market.dex_quote_live == 1 {
+        internal_settle_price_e6(market)
+    } else {
+        market.oracle_price_e6
+    };
+    let fee_bps = effective_internal_settle_fee_bps(market);
+
+    let jr_exhausted = market.short_mezz_supply > 0
+        && market.short_junior_supply > 0
+        && jr_eq <= (market.short_junior_supply / 33);
+    if pool_cr < market.circuit_breaker_cr_bps || jr_exhausted {
+        let desired_delta_usd = if jr_exhausted {
+            debt_usd
+        } else {
+            let target_u = 16_000u128
+                .checked_mul(debt_usd as u128)
+                .ok_or(ErrorCode::MathOverflow)?;
+            let scaled_u = (vault_usd as u128)
+                .checked_mul(BPS_SCALE as u128)
+                .ok_or(ErrorCode::MathOverflow)?;
+            if target_u <= scaled_u {
+                0
+            } else {
+                u64::try_from((target_u - scaled_u) / 6_000u128)
+                    .map_err(|_| Error::from(ErrorCode::MathOverflow))?
+            }
+        };
+        let max_rwa = usd_to_rwa(desired_delta_usd, market.oracle_price_e6)?
+            .min(market.short_rwa_debt)
+            .min(market.long_rwa_lent);
+        if max_rwa == 0 {
+            return Ok(None);
+        }
+        return Ok(Some(ShortCoverTrigger {
+            is_emergency: true,
+            max_rwa_to_cover: max_rwa,
+            settle_px_e6,
+            fee_bps,
+            internal_allowed: true,
+        }));
+    }
+
+    let target_l = target_short_leverage_bps(market.ewma_var_e12);
+    let upper_l = ((target_l as u128) * SHORT_UPPER_LEV_MULT_PCT / 100) as u64;
+    if jr_lev > upper_l {
+        let target_debt_usd = u64::try_from(
+            (target_l as u128)
+                .checked_mul(jr_eq as u128)
+                .ok_or(ErrorCode::MathOverflow)?
+                / (BPS_SCALE as u128),
+        )
+        .map_err(|_| Error::from(ErrorCode::MathOverflow))?;
+        let delta_usd = debt_usd.saturating_sub(target_debt_usd);
+        let max_rwa = usd_to_rwa(delta_usd, market.oracle_price_e6)?
+            .min(market.short_rwa_debt)
+            .min(market.long_rwa_lent);
+        if max_rwa == 0 {
+            return Ok(None);
+        }
+        let internal_allowed = market.dex_quote_live == 1
+            && oracle_dex_divergence_bps(market)? <= market.max_oracle_dev_bps;
+        return Ok(Some(ShortCoverTrigger {
+            is_emergency: false,
+            max_rwa_to_cover: max_rwa,
+            settle_px_e6,
+            fee_bps,
+            internal_allowed,
+        }));
+    }
+
+    Ok(None)
+}
+
 pub struct AccrualBreakdown {
     pub short_carry_shares: u64,
     pub short_carry_usd: u64,
@@ -620,7 +733,7 @@ pub struct AccrualBreakdown {
 ///   1. Elapsed time is capped at `MAX_ACCRUAL_ELAPSED_SECS` (7 days) per call.
 ///   2. Short Pool T-bill appreciation (`usdy_price_e6 - last_accrued_usdy_price_e6`) is split proportionally:
 ///        - `carry_rate_bps` (50%) -> Senior `htUSD` (transferred in USDY shares net of swap slippage, capped at surplus/2)
-///        - `mezz_yield_bps` (35%) -> Mezzanine `mUSDC` (`mezz_index_e6`, bounded by actual Short equity)
+///        - `mezz_yield_bps` (35%) -> Leveraged Earn `mUSDC` (`mezz_index_e6`, bounded by actual Short equity)
 ///        - Remainder (15%) -> Short Junior (stays positive at ANY positive T-bill rate!)
 ///   3. Long Pool buffer `B` earns real T-bill appreciation (`usdy_price_e6` growth), and Long Junior pays
 ///      `long_leverage_fee_bps` (6% APR) ONLY on the net stock-financed Senior claim `(S - B)`.
@@ -743,7 +856,7 @@ pub fn compute_yield_accruals(market: &Market, now_ts: i64) -> Result<AccrualBre
         market.senior_index_e6
     };
 
-    // 3. Mezzanine `mUSDC` priority share of realized T-bill rebate (35% of real USDY gain, bounded by Short equity)
+    // 3. Leveraged Earn `mUSDC` priority share of realized T-bill rebate (35% of real USDY gain, bounded by Short equity)
     let new_mezz_index_e6 = if usdy_gain_usd > 0
         && market.short_mezz_supply > 0
         && market.mezz_yield_bps > 0
@@ -800,7 +913,7 @@ mod tests {
         let usdy_px = 1_150_000u64; // $1.15 live CoinGecko USDY
         let rwa_px = 348_500_000u64; // $348.50 RWA spot
         // 30 RWA debt = $10,455 -> 175% Pool CR = $18,296.25 in USDY shares
-        // Split: $2,613.75 Mezzanine (25% of debt) + $5,227.50 Short Junior (50% of debt) -> 2.00x Short!
+        // Split: $2,613.75 Leveraged Earn (25% of debt) + $5,227.50 Short Junior (50% of debt) -> 2.00x Short!
         let short_vault_usd_val = 18_296_250_000u64;
         let short_shares = usd_to_usdy_shares(short_vault_usd_val, usdy_px).unwrap();
         Market {
@@ -863,6 +976,28 @@ mod tests {
             rwa_decimals: 6,
             _reserved: [0; 3],
         }
+    }
+
+    #[test]
+    fn earn_capacity_tracks_debt_and_existing_collateral() {
+        let mut m = sample_v2_market();
+        m.oracle_price_e6 = PRICE_SCALE;
+        m.usdy_price_e6 = PRICE_SCALE;
+        m.short_rwa_debt = 10_000 * PRICE_SCALE;
+        m.short_usdy_shares = 15_000 * PRICE_SCALE;
+        m.short_mezz_supply = 0;
+        assert_eq!(mezz_deposit_capacity_usd(&m).unwrap(), 2_500 * PRICE_SCALE);
+        m.short_usdy_shares += 2_500 * PRICE_SCALE;
+        m.short_mezz_supply += 2_500 * PRICE_SCALE;
+        assert_eq!(mezz_deposit_capacity_usd(&m).unwrap(), 0);
+        m.short_rwa_debt = 9_000 * PRICE_SCALE;
+        assert_eq!(mezz_deposit_capacity_usd(&m).unwrap(), 0);
+        m.short_rwa_debt = 11_000 * PRICE_SCALE;
+        assert_eq!(mezz_deposit_capacity_usd(&m).unwrap(), 1_750 * PRICE_SCALE);
+        m.short_rwa_debt = 16_000 * PRICE_SCALE;
+        assert_eq!(mezz_deposit_capacity_usd(&m).unwrap(), 0);
+        m.short_rwa_debt = 0;
+        assert_eq!(mezz_deposit_capacity_usd(&m).unwrap(), 0);
     }
 
     #[test]
