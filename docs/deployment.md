@@ -34,6 +34,12 @@ One service hosts the site, API, keeper and fork. Only the HTTP gateway is publi
 
 ### Publish an update
 
+Push to `main` to [deploy to Railway](https://github.com/multipletwigs/hugetail/actions/workflows/railway.yml). Changes to the apps, Surfpool container, scripts, workspace dependencies or workflow trigger a deployment. Markdown edits alone skip it. To redeploy the current version, choose **Run workflow** on `main`.
+
+The workflow runs the JavaScript tests, checks the API, compiles the program with Agave and builds the web app. It uploads only `dist/railway` and checks all eight markets on hugetail.com. To rotate credentials, replace the GitHub Actions repository secret `RAILWAY_TOKEN` with a Railway project token for `hugetail-surfpool` → `production`. Keep the provider keys in Railway.
+
+### Deploy manually
+
 Build from the repo root. Upload only `dist/railway`, which contains the web assets, program binary, gateway and bundled API.
 
 ```sh

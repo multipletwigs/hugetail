@@ -1,0 +1,56 @@
+name: Deploy to Railway
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'deploy/surfpool/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'pnpm-*.yaml'
+      - '.github/workflows/railway.yml'
+      - '!**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: railway-production
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install dependencies and run checks
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          node --test scripts/*.test.mjs
+          pnpm --filter @hugetail/api typecheck
+      - name: Build the Surfpool program
+        working-directory: apps/program
+        run: |
+          curl -fsSL --retry 3 https://github.com/anza-xyz/agave/releases/download/v4.4.2/solana-release-x86_64-unknown-linux-gnu.tar.bz2 -o "$RUNNER_TEMP/agave.tar.bz2"
+          echo "165d29fa81f8a0bce57c647124e38b3e0f1a03fedbb29c2d197df1a780467b1b  $RUNNER_TEMP/agave.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/agave.tar.bz2" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/solana-release/bin:$PATH"
+          cargo build-sbf --tools-version v1.58 -- --locked
+      - name: Bundle the web app, API and program
+        run: node scripts/build-railway.mjs
+      - name: Deploy to production
+        working-directory: dist/railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: npx --yes @railway/cli@5.89.0 up . --path-as-root --no-gitignore --service surfpool --environment production --message "$GITHUB_SHA"
+      - name: Verify all eight markets
+        run: node scripts/check-railway.mjs https://hugetail.com
