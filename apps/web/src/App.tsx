@@ -310,81 +310,96 @@ export default function App() {
         </div>
       </header>
 
-      {/* Market strip */}
-      <nav aria-label="Markets" className="flex h-12 shrink-0 border-b bg-bg">
-        <label className="relative flex shrink-0 items-center gap-2 border-r bg-panel px-3 text-xs font-medium hover:bg-hover focus-within:ring-2 focus-within:ring-inset focus-within:ring-info">
-          Markets
-          <span className="num text-[11px] text-muted">{markets.length}</span>
-          <svg
-            aria-hidden
-            width="10"
-            height="6"
-            viewBox="0 0 10 6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          >
-            <path d="m1 1 4 4 4-4" />
-          </svg>
-          <select
-            aria-label="Choose market"
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            value={market.id}
-            onChange={(event) => setSelected(event.target.value)}
-          >
-            {markets.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.symbol} · {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="flex min-w-0 flex-1 overflow-x-auto">
-          {markets.map((m) => {
-            const s = daySeries[m.id];
-            const ch = dayChange(m, s);
-            const active = m.id === market.id;
-            return (
-              <button
-                key={m.id}
-                ref={active ? activeMarket : undefined}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setSelected(m.id)}
-                className={`flex shrink-0 items-center gap-3 border-r border-b-2 px-4 text-left transition-colors ${
-                  active
-                    ? "border-b-accent bg-panel"
-                    : "border-b-transparent hover:bg-panel/60"
-                }`}
-              >
-                <span className="flex flex-col">
-                  <span className="text-[13px] font-semibold">{m.symbol}</span>
-                  <span className="text-[10.5px] text-muted">{m.name}</span>
-                </span>
-                <span className="flex flex-col items-end">
-                  <Ticking value={displayPrice(m)} className="text-[13px]">
-                    {price(displayPrice(m))}
-                  </Ticking>
-                  <span
-                    className={`num text-[10.5px] ${ch === null ? "text-muted" : tone(ch)}`}
-                  >
-                    {ch === null ? "—" : signedPct(ch)}
+      <main className="grid min-w-0 flex-1 grid-cols-1 gap-px bg-line lg:min-h-0 lg:grid-cols-[16.5rem_minmax(0,1fr)_20rem] lg:grid-rows-[auto_minmax(0,1fr)]">
+        <nav
+          aria-label="Markets"
+          className="flex h-12 min-w-0 bg-bg lg:h-auto lg:max-h-[42vh] lg:flex-col lg:bg-panel"
+        >
+          <label className="relative flex shrink-0 items-center gap-2 border-r bg-panel px-3 text-xs font-medium hover:bg-hover focus-within:ring-2 focus-within:ring-inset focus-within:ring-info lg:h-8 lg:border-r-0 lg:border-b">
+            <span className="label text-dim">Markets</span>
+            <span className="num text-[11px] text-muted">{markets.length}</span>
+            <svg
+              aria-hidden
+              width="10"
+              height="6"
+              viewBox="0 0 10 6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <path d="m1 1 4 4 4-4" />
+            </svg>
+            <span className="label ml-auto hidden lg:inline">Price</span>
+            <span className="label hidden w-14 text-right lg:inline">24h</span>
+            <select
+              aria-label="Choose market"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              value={market.id}
+              onChange={(event) => setSelected(event.target.value)}
+            >
+              {markets.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.symbol} · {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex min-h-0 min-w-0 flex-auto overflow-x-auto lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto">
+            {markets.map((m) => {
+              const s = daySeries[m.id];
+              const ch = dayChange(m, s);
+              const active = m.id === market.id;
+              return (
+                <button
+                  key={m.id}
+                  ref={active ? activeMarket : undefined}
+                  type="button"
+                  aria-pressed={active}
+                  title={m.name}
+                  onClick={() => setSelected(m.id)}
+                  className={`flex shrink-0 items-center gap-3 border-r border-b-2 px-4 text-left transition-colors lg:grid lg:h-8 lg:grid-cols-[minmax(0,1fr)_2.75rem_3.75rem_3.5rem] lg:gap-1.5 lg:border-r-0 lg:border-b-0 lg:border-l-2 lg:px-3 ${
+                    active
+                      ? "border-b-accent bg-panel lg:border-l-accent lg:bg-raised"
+                      : "border-b-transparent hover:bg-panel/60 lg:border-l-transparent lg:hover:bg-hover"
+                  }`}
+                >
+                  <span className="flex flex-col">
+                    <span className="text-[13px] font-semibold lg:text-xs">
+                      {m.symbol}
+                    </span>
+                    <span className="text-[10.5px] text-muted lg:sr-only">
+                      {m.name}
+                    </span>
                   </span>
-                </span>
-                <Sparkline
-                  points={s ? [...s, displayPrice(m)] : []}
-                  up={(ch ?? 0) >= 0}
-                />
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+                  <span className="flex flex-col items-end lg:contents">
+                    <Ticking
+                      value={displayPrice(m)}
+                      className="text-[13px] lg:justify-self-end lg:text-xs"
+                    >
+                      {price(displayPrice(m))}
+                    </Ticking>
+                    <span
+                      className={`num text-[10.5px] lg:text-right lg:text-[11px] ${ch === null ? "text-muted" : tone(ch)}`}
+                    >
+                      {ch === null ? "—" : signedPct(ch)}
+                    </span>
+                  </span>
+                  <span className="lg:col-start-2 lg:row-start-1">
+                    <Sparkline
+                      width={44}
+                      height={18}
+                      points={s ? [...s, displayPrice(m)] : []}
+                      up={(ch ?? 0) >= 0}
+                    />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
-      {/* Workspace */}
-      <main className="grid flex-1 grid-cols-1 gap-px bg-line lg:min-h-0 lg:grid-cols-[16.5rem_minmax(0,1fr)_20rem]">
         {/* Left: instruments and pool risk */}
-        <div className="order-3 flex flex-col gap-px lg:order-none lg:min-h-0">
+        <div className="order-3 flex flex-col gap-px lg:order-none lg:col-start-1 lg:row-start-2 lg:min-h-0 lg:overflow-y-auto">
           <InstrumentsPanel
             key={`instruments:${market.id}`}
             market={market}
@@ -396,7 +411,7 @@ export default function App() {
         </div>
 
         {/* Centre: market header, chart, positions and activity */}
-        <div className="order-1 flex flex-col gap-px lg:order-none lg:min-h-0 lg:overflow-y-auto">
+        <div className="order-1 flex min-w-0 flex-col gap-px lg:order-none lg:row-span-2 lg:min-h-0 lg:overflow-y-auto">
           <section className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 bg-panel px-3 py-2">
             <div className="flex items-center gap-3">
               <div className="flex flex-col">
@@ -539,7 +554,7 @@ export default function App() {
         </div>
 
         {/* Right: order ticket and account */}
-        <div className="order-2 flex flex-col gap-px lg:order-none lg:min-h-0 lg:overflow-y-auto">
+        <div className="order-2 flex min-w-0 flex-col gap-px lg:order-none lg:row-span-2 lg:min-h-0 lg:overflow-y-auto">
           <OrderTicket
             key={market.id + ":" + (wallet.address ?? "")}
             setup={

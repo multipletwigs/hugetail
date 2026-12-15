@@ -158,11 +158,7 @@ export function RiskPanel({ market }: { market: Market }) {
   const debtUsedPct =
     caps.maxShortDebtUsd > 0 ? (sp.rwaDebtUsd / caps.maxShortDebtUsd) * 100 : 0;
   return (
-    <Panel
-      title="Pool risk"
-      className="lg:flex-1"
-      bodyClassName="overflow-y-auto"
-    >
+    <Panel title="Pool risk" className="grow shrink-0">
       <PoolBlock
         title="Long pool"
         cr={lp.crPct}

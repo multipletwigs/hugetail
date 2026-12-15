@@ -90,8 +90,8 @@ const TRANCHES = [
     token: "htUSD",
     name: "Earn",
     tone: "text-dim",
-    terms: "Fee income plus T-bill yield",
-    body: "Earn holders receive financing fees from Long and half of the short pool’s T-bill yield. Long holders absorb stock losses first. Larger losses can reduce your principal.",
+    terms: "Financing fees + yield share",
+    body: "Earn holders receive financing fees from Long and half of the short pool’s yield. Long holders absorb stock losses first. Larger losses can reduce your principal.",
   },
   {
     pool: "Short pool",
@@ -99,15 +99,15 @@ const TRANCHES = [
     name: "Short",
     tone: "text-down",
     terms: "Targets 1.5× to 2.5× short",
-    body: "Leveraged short exposure. The pool borrows stock from the long pool, sells it and holds the proceeds in tokenized T-bills. The target follows volatility, and actual leverage drifts around it between rebalances.",
+    body: "The short pool borrows stock from the long pool, sells it and earns yield on the proceeds. The leverage target follows volatility. Actual leverage can drift between rebalances.",
   },
   {
     pool: "Short pool",
     token: "xhtUSD",
     name: "Leveraged Earn",
     tone: "text-dim",
-    terms: "35% of T-bill yield",
-    body: "Your deposit earns a share of the yield on the whole short pool, including the stock sale proceeds. If the stock rallies, short holders take losses first. Leveraged Earn can then lose some or all of its principal.",
+    terms: "35% of pool yield",
+    body: "Leveraged Earn holders split 35% of the yield the short pool earns on deposits and stock sale proceeds. If the stock rises, short holders take losses first. You can then lose some or all of your principal.",
   },
 ];
 
@@ -299,8 +299,8 @@ export default function Landing() {
               <p className="mt-2 max-w-xl text-[16px] leading-relaxed text-dim">
                 Hugetail is an unaudited prototype. It runs on test clusters,
                 such as Solana devnet or a local Surfpool fork, or in paper mode.
-                Deposits are held in USDC, and the stock and T-bill positions
-                are simulated at oracle prices.
+                Deposits are held in USDC. The demo uses oracle prices to
+                simulate stock positions and yield on collateral.
               </p>
             </div>
             <ButtonLink href={APP_URL} primary>
