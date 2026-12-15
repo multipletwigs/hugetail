@@ -32,7 +32,7 @@ test("Leveraged Earn splits collateral gains across all post-order claims", () =
   assert.equal(estimateYield(market, "mezz", 0, 500, 0).annualUsd, 0);
 });
 
-test("Senior fees exclude idle cash and redemptions consume it first", () => {
+test("Earn fees exclude idle cash and redemptions consume it first", () => {
   assert.equal(estimateYield(market, "senior", 4, 800, 0).annualUsd.toFixed(2), "56.00");
   assert.equal(estimateYield(market, "senior", 4, 1200, -1000).annualUsd.toFixed(2), "16.00");
 });

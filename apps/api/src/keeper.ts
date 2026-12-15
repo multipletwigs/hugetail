@@ -577,7 +577,7 @@ export class MarketKeeper {
         this.lastCredit = { ts: Date.now(), seniorPerToken: senior, leveragedPerToken: leveraged }
         this.pushEvent({
           kind: "accrue_carry", txSignature,
-          summary: `Per token · Senior +$${senior.toFixed(6)} · Leveraged Earn +$${leveraged.toFixed(6)}`
+          summary: `Per token · Earn +$${senior.toFixed(6)} · Leveraged Earn +$${leveraged.toFixed(6)}`
         })
       }
     }

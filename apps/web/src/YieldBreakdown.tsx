@@ -21,7 +21,7 @@ export function YieldBreakdown({
   const gain = rate === null ? null : (vaultUsd * rate) / 100;
   const fee = (data.financedUsd * senior.feeAprPct) / 100;
   const splits = [
-    { label: "Senior", pct: senior.carrySharePct, color: "bg-info" },
+    { label: "Earn", pct: senior.carrySharePct, color: "bg-info" },
     { label: "Leveraged Earn", pct: mezz.carrySharePct, color: "bg-accent" },
     { label: "Short", pct: data.shortSharePct, color: "bg-up" },
   ];
@@ -117,7 +117,7 @@ export function YieldBreakdown({
         </section>
         <section className="space-y-2 px-3 py-2.5">
           <div className="flex flex-wrap justify-between gap-1 font-medium">
-            <span>Long → Senior</span>
+            <span>Long → Earn</span>
             <span className="num">{usd(fee)}/yr</span>
           </div>
           <p className="text-[11px] text-dim">
@@ -139,7 +139,7 @@ export function YieldBreakdown({
             {lastCredit ? (
               <dl className="space-y-1">
                 <div className="flex justify-between gap-1">
-                  <dt>Senior</dt>
+                  <dt>Earn</dt>
                   <dd className="num">{usd(lastCredit.seniorPerToken, 6)}</dd>
                 </div>
                 <div className="flex justify-between gap-1">

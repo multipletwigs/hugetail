@@ -746,7 +746,7 @@ export function applyRedeemSenior(
   m: MarketState,
   seniorShares: bigint
 ): { recalledRwa: bigint; payoutUsd: bigint } {
-  if (seniorShares <= 0n || seniorShares > m.seniorSupply) throw new Error("Invalid senior amount")
+  if (seniorShares <= 0n || seniorShares > m.seniorSupply) throw new Error("Invalid Earn amount")
   const nav = seniorNavE6(m)
   let remaining = rwaToUsd(seniorShares, nav)
   const fromBuffer = minBigInt(remaining, m.longUsdcBuffer)
@@ -788,7 +788,7 @@ export function applyRedeemSenior(
   }
 
   const dustAllowance = m.oraclePriceE6 / PRICE_SCALE + 100n
-  if (remaining > dustAllowance) throw new Error("Insufficient liquidity for senior redemption")
+  if (remaining > dustAllowance) throw new Error("Insufficient liquidity for Earn redemption")
   m.seniorSupply -= seniorShares
   return { recalledRwa, payoutUsd }
 }

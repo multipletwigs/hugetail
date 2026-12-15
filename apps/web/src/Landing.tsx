@@ -84,15 +84,15 @@ const TRANCHES = [
     name: "Long",
     tone: "text-up",
     terms: "About 3× long",
-    body: "Leveraged exposure to the stock. Leverage is financed by the senior tranche at a 6% annual fee, and the keeper rebalances the pool to keep it near 3×.",
+    body: "Long holders pay Earn holders a 6% annual fee on the amount they borrow to buy stock. The keeper rebalances the pool to keep exposure near 3×.",
   },
   {
     pool: "Long pool",
     token: "htUSD",
-    name: "Senior",
+    name: "Earn",
     tone: "text-dim",
     terms: "Fee income plus T-bill yield",
-    body: "A dollar token backed by the long pool's stock position, with the long tranche as its first-loss cushion. Earns the leverage fee and half of the short pool's T-bill yield.",
+    body: "Earn holders receive financing fees from Long and half of the short pool’s T-bill yield. Long holders absorb stock losses first. Larger losses can reduce your principal.",
   },
   {
     pool: "Short pool",
@@ -127,7 +127,7 @@ const CONTROLS = [
   },
   {
     title: "Losses are shared fairly",
-    body: "If the long pool is ever short of its senior claim, senior redeems pro rata, so early leavers cannot push the whole loss onto the rest.",
+    body: "If the long pool can’t repay Earn holders in full, each htUSD token takes the same share of the loss, even if you redeem early.",
   },
 ];
 

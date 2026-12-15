@@ -47,13 +47,13 @@ export function trancheInfo(m: Market, tranche: Tranche): TrancheInfo {
       };
     case "senior":
       return {
-        kind: "Senior",
+        kind: "Earn",
         token: t.senior.token,
         nav: t.senior.navUsd,
         buy: "Mint",
         sell: "Redeem",
         terms: `${t.senior.feeAprPct}% fee + ${t.senior.carrySharePct}% carry`,
-        blurb: `Senior holders share a ${t.senior.feeAprPct}% fee on financed capital plus ${t.senior.carrySharePct}% of the short pool’s T-bill yield. Idle cash earns no financing fee.`,
+        blurb: `Earn holders share a ${t.senior.feeAprPct}% fee on financed capital plus ${t.senior.carrySharePct}% of the short pool’s T-bill yield. Idle cash earns no financing fee.`,
         leverage: null,
       };
     case "mezz":

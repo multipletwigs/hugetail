@@ -110,7 +110,7 @@ export function ShortWalkthrough() {
           </summary>
           <p className="mt-2">
             For each $1 of eligible USDY appreciation, the model aims to give
-            50¢ to long-pool senior holders (htUSD), 35¢ to Leveraged Earn
+            50¢ to Earn holders (htUSD), 35¢ to Leveraged Earn
             holders (mUSDC) and 15¢ to short holders (xRWA-S). Costs and losses
             can reduce these amounts.
           </p>
