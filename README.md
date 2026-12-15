@@ -46,7 +46,18 @@ Each market has two pools and four tokens. Here’s how the money moves in NVDAx
 
 ## Why these rebalance bands?
 
-Wider bands give the keeper room to wait through small price moves. To check the [original band choices](docs/pools.md#original-calibration), we replayed 335 daily [Coingecko](https://www.coingecko.com/en/api) prices per stock from January through November 2026.
+### Original backtest · AAPL and NVDA, 2022–2026
+
+How much does the pool spend chasing small price moves? The [original backtest notes](docs/pools.md#original-calibration) report two reasons we widened the bands.
+
+- **Long.** On AAPL, moving from 145.5–155.6% to **135–165%** collateral cut rebalances from **183 to 33**. Modeled slippage fell from $2,972 to $2,157.
+- **Short.** Widening the trading range from 72–125% to **65–135% of target leverage** cut modeled slippage from **$888 to $449**.
+
+The repo preserves the original results but lacks the raw five-year price series. The shorter experiment below can be rerun independently.
+
+### Daily replay · AAPLx and NVDAx, January–November 2026
+
+We replayed 335 daily [Coingecko](https://www.coingecko.com/en/api) prices per token to see how much leverage drift came with fewer trades.
 
 | Experiment | Tighter band → current band | AAPLx trades | NVDAx trades | Peak NVDAx leverage |
 | --- | --- | ---: | ---: | ---: |
