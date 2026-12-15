@@ -4,7 +4,7 @@ import { num } from "./format";
 import { ProtocolAnimation } from "./ProtocolAnimation";
 import { BandGauge, Logo } from "./ui";
 
-const APP_URL = "/";
+const APP_URL = "/app";
 
 function Container({
   children,
@@ -43,6 +43,13 @@ function ButtonLink({
   );
 }
 
+/**
+ * From tablet width up, each section fills the screen below the 56px sticky header and centres
+ * its content, so one section shows at a time. Taller content still grows the section.
+ */
+const FULL_SCREEN =
+  "md:flex md:min-h-[calc(100svh-3.5rem)] md:flex-col md:justify-center";
+
 function Section({
   id,
   title,
@@ -55,7 +62,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section id={id} className="scroll-mt-16 border-t py-20">
+    <section id={id} className={`scroll-mt-14 border-t py-20 ${FULL_SCREEN}`}>
       <Container>
         <h2 className="font-display max-w-2xl text-[32px] leading-tight font-medium tracking-[-0.02em]">
           {title}
@@ -144,7 +151,7 @@ export default function Landing() {
     <div className="min-h-screen bg-panel text-[16px] text-fg">
       <header className="sticky top-0 z-10 border-b bg-panel/90 backdrop-blur">
         <Container className="flex h-14 items-center justify-between">
-          <a href="/landing" aria-label="Hugetail home">
+          <a href="/" aria-label="Hugetail home">
             <Logo size={21} />
           </a>
           <nav
@@ -180,7 +187,7 @@ export default function Landing() {
       </header>
 
       <main>
-        <section className="py-16 lg:py-24">
+        <section className={`py-16 lg:py-24 ${FULL_SCREEN}`}>
           <Container className="grid items-center gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-14">
             <div>
               <h1 className="font-display text-[40px] leading-[1.08] font-medium tracking-[-0.03em] sm:text-[52px]">
@@ -279,7 +286,7 @@ export default function Landing() {
           </dl>
         </Section>
 
-        <section className="border-t py-20">
+        <section className={`border-t py-20 ${FULL_SCREEN}`}>
           <Container className="flex flex-wrap items-center justify-between gap-6">
             <div>
               <h2 className="font-display text-[28px] font-medium tracking-[-0.02em]">
