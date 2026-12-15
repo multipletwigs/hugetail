@@ -79,9 +79,7 @@ The **Markets** picker switches between the eight demo markets. Each has its own
 MARKET_CONFIGS=apps/program/scripts/markets/spyx.json,apps/program/scripts/markets/qqqx.json pnpm dev
 ```
 
-## Shorting demo
-
-Open [the shorting walkthrough](http://localhost:5173/#shorting) on the Vite server. It works with the web app alone, without a wallet or a running keeper. Pick the $120 rally and run the cover. Then try the same rally with a failed swap to see what rolls back. The price change stays visible in both cases.
+## Short pool
 
 ### Leveraged Earn capacity
 

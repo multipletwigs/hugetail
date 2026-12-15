@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { subscribeState, type AppState } from "./api";
 import { num } from "./format";
 import { ProtocolAnimation } from "./ProtocolAnimation";
-import { ShortWalkthrough } from "./ShortWalkthrough";
 import { BandGauge, Logo } from "./ui";
 
 const APP_URL = "/app";
@@ -173,12 +172,6 @@ export default function Landing() {
               Tokens
             </a>
             <a
-              href="#shorting"
-              className="text-dim hover:text-fg max-[355px]:hidden"
-            >
-              Shorting
-            </a>
-            <a
               href="#rebalancing"
               className="hidden text-dim hover:text-fg md:inline"
             >
@@ -248,17 +241,9 @@ export default function Landing() {
         </Section>
 
         <Section
-          id="shorting"
-          title="What happens to a $50 short?"
-          lead="Your $50 buys the entire short position in this example. The pool owes one $100 share, so you start at 2× exposure. Change the stock price to see what your position is worth."
-        >
-          <ShortWalkthrough />
-        </Section>
-
-        <Section
           id="rebalancing"
           title="How the keeper manages leverage."
-          lead="Leverage normally comes with a liquidation engine. Hugetail replaces it with pooled positions: a keeper watches each pool and trades it back toward target, so holders are never margin-called one by one."
+          lead="CoinGecko powers Hugetail’s price feed for tokenized stocks. The keeper uses those prices to track each pool’s leverage. When leverage moves outside its target range, the keeper rebalances the pool without issuing individual margin calls."
         >
           <figure className="border p-6 sm:p-8">
             <figcaption className="flex flex-wrap items-baseline justify-between gap-2">

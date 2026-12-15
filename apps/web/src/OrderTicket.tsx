@@ -427,19 +427,7 @@ export function OrderTicket({
           )}
         </>
       )}
-      <p className="text-[11px] leading-relaxed text-muted">
-        {info.blurb}
-        {tranche === "short" && (
-          <a
-            className="ml-1 text-info hover:underline"
-            href="/#shorting"
-            target="_blank"
-            rel="noreferrer"
-          >
-            See a $50 example ↗
-          </a>
-        )}
-      </p>
+      <p className="text-[11px] leading-relaxed text-muted">{info.blurb}</p>
     </Panel>
   );
 }
