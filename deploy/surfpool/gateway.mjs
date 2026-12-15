@@ -5,11 +5,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 
 const files = new Map();
-for (const name of ["index.html", "icon.svg",
+for (const name of ["index.html", "icon.svg", "og-image.png", "twitter-image.png",
   ...readdirSync("public/assets").map(n => "assets/" + n)]) {
   files.set("/" + name, readFileSync("public/" + name));
 }
-const types = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml" };
+// Link previews for the terminal should open the terminal, even without JavaScript.
+const appHtml = files.get("/index.html").toString().replace('content="https://hugetail.com/"', 'content="https://hugetail.com/app"');
+files.set("/app.html", Buffer.from(appHtml));
+const types = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml", png: "image/png" };
 const routes = new Set(["GET state", "GET stream", "GET history", "GET candles", "GET wallet",
   "POST shock", "POST faucet", "POST trade/build", "POST trade/send"]);
 const secret = randomBytes(32).toString("hex");
@@ -72,10 +75,12 @@ createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify({ ok: true, fork: child ? "active" : "asleep" }));
     }
-    const file = ["/", "/app", "/app/"].includes(path) ? "/index.html" : path;
+    const file = path === "/" ? "/index.html" : ["/app", "/app/"].includes(path) ? "/app.html" : path;
     if (files.has(file)) {
       res.writeHead(200, { "content-type": types[file.split(".").pop()] || "application/octet-stream",
-        "cache-control": file.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+        "content-length": files.get(file).length,
+        "cache-control": file.startsWith("/assets/") ? "public, max-age=31536000, immutable" :
+          file.endsWith(".png") ? "public, max-age=3600" : "no-cache",
         "x-content-type-options": "nosniff", "x-frame-options": "DENY" });
       return res.end(files.get(file));
     }
