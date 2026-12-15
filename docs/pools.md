@@ -20,6 +20,17 @@ When the keeper reduces Short debt, the Surfpool test maker returns stock or pay
 
 The maker has limited inventory. Restart the disposable fork to replenish it. Other trades and rebalances can update accounting balances without moving the corresponding stock. This can leave a gap between the books and the vaults. No live DEX order is placed.
 
+## Replay the rebalance bands
+
+Run `node scripts/replay-bands.mjs` with Node 24+ from the repository root. The [script](../scripts/replay-bands.mjs) requests 335 daily USD prices per token from [Coingecko’s historical chart API](https://docs.coingecko.com/reference/coins-id-market-chart-range). It checks for one price at midnight UTC every day from January 1 through November 30, 2026. If the public API cannot serve the full period, set `COINGECKO_API_KEY` in `.env` with access to that history.
+
+The first price opens each position. At each subsequent price the model can trade once. It counts completed rebalances and records the highest leverage **after** each check. A daily sample misses intraday moves.
+
+- **Long** uses the [paper engine](../apps/api/src/engine.ts) with 100 shares, a 150% collateral target and no stock on loan. It can buy only with cash from prior sales. AAPLx had zero trades with the wider band because the pool never needed to sell and started with no cash to buy.
+- **Short** starts with $100 of equity and $200 of stock debt. Holding the target at 2× isolates the change from 72–125% to 65–135% of target. Outside the band, the model trades back to 2× at the observed price. It assumes available liquidity and omits the live volatility adjustment, borrowing limits and emergency rules.
+
+Both experiments exclude fees, slippage, deposits, withdrawals and yield. They test how often the keeper trades and how far leverage drifts. The results cannot establish an optimal band or predict returns.
+
 ## Reproduce the simulations
 
 From the [configured repository](../README.md#run-locally), run the cover test and compare a gradual rally with a sudden price jump.
@@ -35,10 +46,12 @@ The [market configurations](../apps/program/scripts/markets) record measured pri
 
 See [wallet settlement stress results](../simulations/settlement.md) for AAPLx fork runs and reproduction steps.
 
+## Original calibration
+
 <details>
 <summary>Parameter choices and historical simulations</summary>
 
-The table records the original calibration experiments. Historical simulations use assumptions that can differ from the hosted demo. See the [program constants](../apps/program/src/constants.rs) and [simulation engine](../apps/api/src/engine.ts) for current defaults.
+The [original calibration notes](https://github.com/multipletwigs/hugetail/blob/b5c6dc1c65257fa7996051d38faefc39332e19d3/README.md) describe a five-year stock-price study. Its raw inputs are absent from this repo. The shorter replay above uses tokenized stock prices and tests the same band choices independently. See the [program constants](../apps/program/src/constants.rs) and [simulation engine](../apps/api/src/engine.ts) for current defaults.
 
 | Parameter | Value | Why this value (empirical justification) |
 |---|---|---|

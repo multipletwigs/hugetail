@@ -17,7 +17,7 @@ Hugetail lets you go long or short on tokenized stocks on Solana. Each market po
 
 [![The Surfpool terminal shows eight markets, NVDAx pool balances, the keeper log and the demo wallet](docs/screenshots/terminal.png)](https://hugetail.com/app#keeper)
 
-**Test funds only.** This unaudited prototype uses a shared Surfpool fork. Balances reset on restart. The [direct Railway link](https://surfpool-production-2a903d50.up.railway.app/app#keeper) opens the same demo with a separate browser wallet.
+**Test funds only.** This unaudited prototype uses a shared Surfpool fork. Balances reset on restart.
 
 ## Where the leverage comes from
 
@@ -44,6 +44,19 @@ Each market has two pools and four tokens. Here’s how the money moves in NVDAx
 
 **Short** targets $175 of collateral per $100 of stock owed. Volatility sets a separate leverage target between 1.5× and 2.5×. At a 2× target, the keeper normally waits between 1.3× and 2.7×. Above that range it reduces debt. Below it the pool can borrow and sell more shares within its limits. Collateral below 130% or nearly exhausted Short equity triggers an emergency attempt to reduce debt.
 
+## Why these rebalance bands?
+
+Wider bands give the keeper room to wait through small price moves. To check the [original band choices](docs/pools.md#original-calibration), we replayed 335 daily [Coingecko](https://www.coingecko.com/en/api) prices per stock from January through November 2026.
+
+| Experiment | Tighter band → current band | AAPLx trades | NVDAx trades | Peak NVDAx leverage |
+| --- | --- | ---: | ---: | ---: |
+| Long collateral | 145.5–155.6% → **135–165%** | 10 → 0 | 25 → 8 | 3.19× → 3.84× |
+| Short leverage at a 2× target | 1.44–2.50× → **1.30–2.70×** | 6 → 3 | 14 → 6 | 2.48× → 2.68× |
+
+On NVDAx, the wider Long band saved 17 trades but let exposure climb to 3.84×. We measured leverage after each daily check and held Short’s target at 2×. The experiment excludes fees, slippage and yield, so it can’t tell us which setting would have earned more.
+
+Run `node scripts/replay-bands.mjs` to [repeat the experiments](docs/pools.md#replay-the-rebalance-bands).
+
 ## How Coingecko API is used
 
 The [price feed](apps/api/src/coingecko.ts) supplies the [keeper](apps/api/src/keeper.ts) with the inputs for both pools. The reference price and the Solana DEX price are two views from the same provider. A gap can flag a thin market, but both feeds can fail together.
@@ -62,7 +75,7 @@ The [price feed](apps/api/src/coingecko.ts) supplies the [keeper](apps/api/src/k
 
 The [React terminal](apps/web) lets a browser wallet sign transactions against an [Anchor program](apps/program/src/lib.rs). Each market has a program-derived account, a USDC vault and four share mints. The program checks price freshness and pool limits before processing trades. The [API and keeper](apps/api) publish prices and submit rebalances.
 
-On Surfpool, a test maker can repay short debt in a single transaction. The transfers and debt update succeed or roll back together. The demo models trading costs and some inventory changes. The [Solana devnet demo](https://hugetail.vercel.app/app) uses separate test mints and balances.
+On [Surfpool](https://hugetail.com/app#keeper), a test maker can repay short debt in a single transaction. The transfers and debt update succeed or roll back together. The demo models trading costs and some inventory changes.
 
 ## Run locally
 

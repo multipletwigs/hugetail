@@ -5,7 +5,7 @@
 | Demo | Where it runs | What to expect |
 | --- | --- | --- |
 | [hugetail.com](https://hugetail.com) | Railway, shared Surfpool fork | Price shocks and a funded test maker. Balances reset on restart. |
-| [hugetail.vercel.app](https://hugetail.vercel.app/app) | Vercel, Solana devnet | Separate test mints and balances. Rebalances update the program’s books. |
+| [Devnet setup](#solana-devnet-on-vercel) | Vercel, Solana devnet | Separate test mints and balances. Rebalances update the program’s books. |
 
 ## Local development
 
@@ -60,7 +60,7 @@ node scripts/check-railway.mjs https://hugetail.com
 
 Vercel manages the DNS zone. The root ALIAS points to the hostname Railway supplies, and the verification TXT record proves ownership. Vercel redirects `www.hugetail.com` to the same path on `hugetail.com`. The Vercel devnet site remains separate.
 
-If the [direct Railway URL](https://surfpool-production-2a903d50.up.railway.app/app) works but the custom domain fails, compare the root record from Vercel with the local DNS result. A change can take time to reach cached resolvers. Demo wallets belong to the site where you created them.
+If the service is healthy but the domain fails, compare Vercel’s authoritative answer with your local DNS result. A cached address can persist until its TTL expires.
 
 ```sh
 dig @ns1.vercel-dns.com hugetail.com A +short
