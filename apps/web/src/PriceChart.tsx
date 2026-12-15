@@ -278,7 +278,13 @@ export function PriceChart({
       },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { scaleMargins: { top: 0.1, bottom: 0.08 } },
-      timeScale: { timeVisible: true, rightOffset: 5, minBarSpacing: 2 },
+      timeScale: {
+        timeVisible: true,
+        rightOffset: 5,
+        minBarSpacing: 2,
+        // No empty space before the first candle when the user scrolls.
+        fixLeftEdge: true,
+      },
     });
     const candles = chart.addSeries(CandlestickSeries, {
       borderVisible: false,
@@ -292,7 +298,21 @@ export function PriceChart({
     });
     chartRef.current = chart;
     candleRef.current = candles;
+    // fitContent runs once when candles load. When the chart gets wider later (a window resize,
+    // browser zoom, or a web font that loads late), fit again so no empty space opens on the left.
+    let lastWidth = containerRef.current!.clientWidth;
+    let frame = 0;
+    const resize = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry!.contentRect.width);
+      if (width === lastWidth) return;
+      lastWidth = width;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => chart.timeScale().fitContent());
+    });
+    resize.observe(containerRef.current!);
     return () => {
+      resize.disconnect();
+      cancelAnimationFrame(frame);
       chart.remove();
       chartRef.current = null;
       candleRef.current = null;
